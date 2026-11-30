@@ -146,7 +146,3 @@ https://github.com/user-attachments/assets/8f3926b2-8537-453d-a38f-b6c3718809d0
 ## 许可
 
 项目代码采用 [MIT](LICENSE) 许可。模型、运行时、云服务、输入作品与生成内容适用各自的规则，不因代码开源而自动获得使用授权。见[第三方声明](docs/THIRD_PARTY_NOTICES.md)。
-
-## 友链
-
-- [LINUX DO](https://linux.do/)：新的理想型社区

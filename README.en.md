@@ -146,7 +146,3 @@ For developers: [Changelog](CHANGELOG.en.md) · [Architecture](docs/en/ARCHITECT
 ## License
 
 The project code is released under the [MIT](LICENSE) license. Models, runtimes, cloud services, input works and generated content are subject to their own terms; open-source code does not grant rights to them. See [third-party notices](docs/en/THIRD_PARTY_NOTICES.md).
-
-## Friends
-
-- [LINUX DO](https://linux.do/): a new kind of community
