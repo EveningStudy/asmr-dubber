@@ -9,7 +9,7 @@
 识别、翻译、音色克隆配音、混音、字幕，一个程序做完。<br>
 支持日语、英语、中文的音频和视频，可以配成中文或英文。
 
-[![Release](https://img.shields.io/github/v/release/EveningStudy/asmr-dubber?label=release&color=6d55eb)](https://github.com/EveningStudy/asmr-dubber/releases/latest)
+[![Release](https://img.shields.io/github/v/release/EveningStudy/asmr-dubber?label=release&color=a83b68)](https://github.com/EveningStudy/asmr-dubber/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20x86__64-1d1d1f)
 [![License](https://img.shields.io/badge/license-MIT-6e6e73)](LICENSE)
 

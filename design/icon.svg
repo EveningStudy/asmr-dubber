@@ -1,8 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8f7cff"/><stop offset="1" stop-color="#4c2fd8"/></linearGradient></defs>
-  <rect x="14" y="14" width="484" height="484" rx="108" fill="url(#bg)"/>
-  <path d="M136 316v-54a120 120 0 0 1 240 0v54" fill="none" stroke="white" stroke-width="19" stroke-linecap="round"/>
-  <rect x="112" y="290" width="58" height="104" rx="29" fill="none" stroke="white" stroke-width="19"/>
-  <rect x="342" y="290" width="58" height="104" rx="29" fill="none" stroke="white" stroke-width="19"/>
-  <path d="M199 334v8M218 322v32M237 305v66M256 290v96M275 305v66M294 322v32M313 334v8" stroke="white" stroke-width="12" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.14" y2="1">
+      <stop offset="0%" stop-color="#C84E78"/>
+      <stop offset="52%" stop-color="#8F2D59"/>
+      <stop offset="100%" stop-color="#4D1736"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="16%" r="64%">
+      <stop offset="0%" stop-color="#FFA8C6" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#4D1736" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="body" gradientUnits="userSpaceOnUse" x1="256" y1="108" x2="256" y2="384">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FCE7F0"/>
+    </linearGradient>
+    <linearGradient id="soft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.70"/>
+      <stop offset="100%" stop-color="#F6C8DA" stop-opacity="0.50"/>
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#2E0A20" flood-opacity="0.42"/>
+    </filter>
+    <clipPath id="clip">
+      <path d="M140 16H372C458 16 496 54 496 140V372C496 458 458 496 372 496H140C54 496 16 458 16 372V140C16 54 54 16 140 16Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#clip)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#bg)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#glow)"/>
+  </g>
+  <path d="M141 18H371C456 18 494 56 494 141V371C494 456 456 494 371 494H141C56 494 18 456 18 371V141C18 56 56 18 141 18Z" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <g filter="url(#shadow)">
+    <path d="M108 296 V256 C108 172 174 108 256 108 C338 108 404 172 404 256 V296 H376 V256 C376 189 322 142 256 142 C190 142 136 189 136 256 V296 Z" fill="url(#body)"/>
+    <rect x="108" y="250" width="58" height="134" rx="29" fill="url(#body)"/>
+    <rect x="346" y="250" width="58" height="134" rx="29" fill="url(#body)"/>
+    <rect x="195" y="280" width="28" height="74" rx="14" fill="url(#soft)"/>
+    <rect x="242" y="252" width="28" height="130" rx="14" fill="url(#body)"/>
+    <rect x="289" y="270" width="28" height="94" rx="14" fill="url(#body)"/>
+  </g>
 </svg>

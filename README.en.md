@@ -9,7 +9,7 @@
 Recognition, translation, voice-cloned dubbing, mixing and subtitles in one program.<br>
 Works with Japanese, English and Chinese audio or video, and dubs into Chinese or English.
 
-[![Release](https://img.shields.io/github/v/release/EveningStudy/asmr-dubber?label=release&color=6d55eb)](https://github.com/EveningStudy/asmr-dubber/releases/latest)
+[![Release](https://img.shields.io/github/v/release/EveningStudy/asmr-dubber?label=release&color=a83b68)](https://github.com/EveningStudy/asmr-dubber/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20x86__64-1d1d1f)
 [![License](https://img.shields.io/badge/license-MIT-6e6e73)](LICENSE)
 
