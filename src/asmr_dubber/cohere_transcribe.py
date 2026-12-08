@@ -24,9 +24,7 @@ MODEL_ID = "CohereLabs/cohere-transcribe-2.0"
 
 
 def manifest() -> dict:
-    return json.loads(
-        Path(__file__).with_name("cohere_manifest.json").read_text(encoding="utf-8")
-    )
+    return json.loads(Path(__file__).with_name("cohere_manifest.json").read_text(encoding="utf-8"))
 
 
 def runtime_root() -> Path:
@@ -242,9 +240,7 @@ def install_runtime(
         env=env,
     )
     if check.returncode:
-        raise AsmrDubberError(
-            "Cohere Transcribe 2.0 运行依赖检测失败：\n" + check.stdout[-4000:]
-        )
+        raise AsmrDubberError("Cohere Transcribe 2.0 运行依赖检测失败：\n" + check.stdout[-4000:])
     download_model(log=log, cancelled=cancelled)
     data = manifest()
     (root / "ready.json").write_text(

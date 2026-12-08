@@ -232,9 +232,7 @@ def test_transcribe_cohere_runner_maps_tokens_and_restores_punctuation(tmp_path,
                     }
                 ],
             }
-            Path(cmd[out_idx]).write_text(
-                json.dumps(payload, ensure_ascii=False), encoding="utf-8"
-            )
+            Path(cmd[out_idx]).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
         def poll(self):
             return 0
