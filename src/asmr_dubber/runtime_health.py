@@ -12,6 +12,7 @@ from .platforms import isolated_runtime_environment, portable_home, virtualenv_e
 from .storage import exclusive_file_lock
 
 BACKENDS = {
+    "cohere_transcribe_2": "Cohere Transcribe 2.0",
     "moss_transcribe_diarize": "MOSS-Transcribe-Diarize",
     "parakeet_nemo": "Parakeet / CrispASR",
     "faster_whisper": "Faster-Whisper",
@@ -101,6 +102,24 @@ def _check_backend(backend: str) -> str:
     if backend not in BACKENDS:
         raise ValueError("请选择支持的本地后端。")
     home = portable_home()
+    if backend == "cohere_transcribe_2":
+        from . import cohere_transcribe
+
+        if not cohere_transcribe.runtime_python().is_file():
+            return "未安装：Cohere Transcribe 2.0 独立环境不存在。"
+        return _probe(
+            [
+                str(cohere_transcribe.runtime_python()),
+                "-c",
+                (
+                    "import torch,torchaudio,transformers,soundfile,soxr; "
+                    "from transformers.models.cohere_asr_v2 import "
+                    "CohereAsrV2ForConditionalGeneration"
+                ),
+            ],
+            cwd=cohere_transcribe.runtime_root(),
+            runtime="cohere-transcribe-2",
+        )
     if backend == "moss_transcribe_diarize":
         from . import moss
 

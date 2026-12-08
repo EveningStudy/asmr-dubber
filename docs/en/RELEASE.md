@@ -1,23 +1,23 @@
-English | [中文](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.2/docs/RELEASE.md)
+English | [中文](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.3/docs/RELEASE.md)
 
-# ASMR Dubber 3.0.2
+# ASMR Dubber 3.0.3
 
-The full list of changes is in the [changelog](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.2/CHANGELOG.en.md).
+The full list of changes is in the [changelog](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.3/CHANGELOG.en.md).
 
 ## Highlights
 
-- **Prevent breathy lullabies or singing from hijacking automatic voice reference selection**:
-  - `pick_reference_sentence` now scores conversational speech rate (penalizing elongated singing punctuation and slow humming), voicing-gated `500–2500 Hz` formant richness over `100–500 Hz` fundamental energy, a `0.65–0.93` modal voicing plateau, and separated vocal purity when cached `vocals.wav` exists, preventing a single breathy lullaby from making an entire project sound hoarse and airy. Multi-speaker anchor selection (`speaker_reference_sentence`) also uses speech-density scoring.
-  - Continues using 16 kHz mono reference extraction so existing project dub caches stay valid without reintroducing full-band crackle.
-- **Gate full-dub whisper conversion to genuinely whispered or breathy originals**:
-  - `replacement_whisper_match` now triggers only when the original line itself is whispered or breathy (`voiced_ratio < 0.45`), preventing hoarse random-phase noise from being added to normal conversational lines.
-- Includes all `3.0.1` improvements (IndexTTS2 8 GB VRAM offload, Windows advanced pack import & 8 GB transcription UX, Home project folder shortcut, and Multi-Speaker Phase 1).
+- **Added Cohere Transcribe 2.0 (JA/EN/ZH) speech recognition backend**:
+  - Open-weight 2.15B model (Apache 2.0) running in an isolated Transformers 5 environment without affecting existing ASR or TTS dependencies; installable and removable (including its isolated runtime) from the Models page, downloading pinned SHA-256 weights and a prebuilt pure-Python `transformers` wheel from ModelScope first with automatic upstream fallback.
+  - Built-in 10ms word/character alignment (with upstream CJK UTF-8 byte-fallback kanji splitting fixed) removes the need for an external forced aligner; Japanese tracks automatically pair with 15s ASMR VAD grouping, whisper leveling, nonverbal breath preservation, and per-clip repetition-loop retry.
+- **Chinese subtitle numeric wrapping**: keeps decimals and scientific notation together on one line when they fit.
+- **App icon refresh**: updated app icon, Windows launcher icon, and documentation screenshots.
+- Includes all `3.0.2` improvements (preventing breathy lullaby reference picks and gating full-dub whisper conversion).
 
 ## Download and upgrade
 
-On Windows, download `ASMR-Dubber-windows-portable-v3.0.2.zip`, extract all of it to a short path, and run `ASMR-Dubber.exe`.
+On Windows, download `ASMR-Dubber-windows-portable-v3.0.3.zip`, extract all of it to a short path, and run `ASMR-Dubber.exe`.
 
-From 3.0.0 / 3.0.1: close the app and copy the new files over your existing folder; your `.asmr-dubber` directory (projects, settings, models, and IndexTTS2 runtimes) stays intact and does not need re-downloading.
+From 3.0.0 / 3.0.1 / 3.0.2: close the app and copy the new files over your existing folder; your `.asmr-dubber` directory (projects, settings, models, and IndexTTS2 runtimes) stays intact and does not need re-downloading.
 
 From 2.x: close the program, back it up, and copy the new files over the existing program folder. Keep `.asmr-dubber`, which contains projects, models and settings. The first launch checks and updates the core clients; installed speech models are not downloaded again.
 

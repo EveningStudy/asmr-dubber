@@ -119,6 +119,22 @@
       "artifacts/models/moss-transcribe-diarize/704aa4a9c304e8520be88901e0d1960158ef5b15/tokenizer_config.json",
       "artifacts/models/moss-transcribe-diarize/704aa4a9c304e8520be88901e0d1960158ef5b15/vocab.json",
       "artifacts/models/moss-transcribe-diarize/704aa4a9c304e8520be88901e0d1960158ef5b15/LICENSE"
+    ],
+    "cohere_transcribe_2_files": [
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/README.md",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/alignment_tokenizer/tokenizer.json",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/alignment_tokenizer/tokenizer_config.json",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/chat_template.jinja",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/config.json",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/generation_config.json",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/model.safetensors",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/processor_config.json",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/special_tokens_map.json",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/tokenizer.json",
+      "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/tokenizer_config.json"
+    ],
+    "cohere_transcribe_2_transformers_wheel": [
+      "artifacts/runtimes/cohere-transcribe-2/4d3c8dcf9064055d92f5ff36b6b5e25706cb79c0/transformers-5.28.0.dev0-py3-none-any.whl"
     ]
   },
   "pypi_indexes": [

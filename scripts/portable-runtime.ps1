@@ -82,6 +82,12 @@ function Repair-ASMRDubberPortablePythonPaths {
             EditableTarget = Join-Path $RuntimeRoot "index-tts-2.5"
         },
         @{
+            Venv = Join-Path $RuntimeRoot "cohere-transcribe-2\.venv"
+            PythonPattern = "cpython-3.12.*-windows-x86_64-none"
+            EditablePattern = ""
+            EditableTarget = ""
+        },
+        @{
             Venv = Join-Path $RuntimeRoot "moss-transcribe-diarize\.venv"
             PythonPattern = "cpython-3.12.*-windows-x86_64-none"
             EditablePattern = ""

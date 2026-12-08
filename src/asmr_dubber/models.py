@@ -297,6 +297,7 @@ class ProjectSettings(BaseModel):
         return validate_separation_json_object(value, info.field_name or "")
 
     asr_backend: Literal[
+        "cohere_transcribe_2",
         "moss_transcribe_diarize",
         "generic_asr_api",
         "parakeet_nemo",
@@ -346,6 +347,10 @@ class ProjectSettings(BaseModel):
     asr_moss_hotwords: str = ""
     asr_moss_generation_params: str = "{}"
     asr_moss_timeout_seconds: float = Field(default=7200, ge=30, le=86400)
+    asr_cohere_transcript_mode: Literal["verbatim", "clean"] = "verbatim"
+    asr_cohere_dtype: Literal["auto", "bfloat16", "float16", "float32"] = "auto"
+    asr_cohere_chunk_seconds: float = Field(default=15.0, ge=5.0, le=35.0)
+    asr_cohere_timeout_seconds: float = Field(default=3600.0, ge=30.0, le=86400.0)
     asr_review_enabled: bool = False
     asr_review_mode: Literal["suggest", "conservative"] = "suggest"
     asr_review_window_seconds: float = Field(default=30.0, ge=10.0, le=90.0)
@@ -641,7 +646,7 @@ class DubProject(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: int = PROJECT_SCHEMA_VERSION
-    app_version: str = "3.0.2"
+    app_version: str = "3.0.3"
     revision: int = Field(default=0, ge=0)
     migration_warnings: list[str] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())

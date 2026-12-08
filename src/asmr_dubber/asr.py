@@ -17,6 +17,7 @@ import numpy as np
 import soundfile as sf
 
 from .api_logging import logged_http_client as logged_http_client
+from .asr_cohere_runner import _transcribe_cohere as _transcribe_cohere
 from .asr_moss_runner import _transcribe_moss as _transcribe_moss
 from .asr_parakeet import (
     _crispasr_executable as _crispasr_executable,
@@ -363,12 +364,15 @@ def transcribe_source(
     """Run a registered recognition backend with cancellation and timeline mapping."""
 
     if source_language != "ja" and settings.asr_backend not in {
+        "cohere_transcribe_2",
         "faster_whisper",
         "generic_asr_api",
         "moss_transcribe_diarize",
         "qwen3_asr",
     }:
-        raise AsmrDubberError("英语识别可使用 Faster-Whisper 或通用 ASR API。")
+        raise AsmrDubberError(
+            "英语/中文识别可使用 Cohere Transcribe 2.0、Faster-Whisper 或通用 ASR API。"
+        )
 
     # Only reject digital silence, never a loudness threshold that might remove whispers.
     check_cancelled(cancel_event)
@@ -385,6 +389,7 @@ def transcribe_source(
         raise AsmrDubberError("未检测到语音：音频没有有效信号（数字静音）。原有句子表已保留。")
 
     runners = {
+        "cohere_transcribe_2": _transcribe_cohere,
         "moss_transcribe_diarize": _transcribe_moss,
         "generic_asr_api": _transcribe_generic_api,
         "parakeet_nemo": _transcribe_parakeet,
@@ -400,9 +405,9 @@ def transcribe_source(
             f"不支持的 ASR（语音识别）后端：{settings.asr_backend}。"
             "请选择 Parakeet、Kotoba-Whisper、Faster-Whisper 或通用 ASR API。"
         ) from exc
-    # anime-whisper and Japanese Qwen3-ASR cut speech with the ASMR VAD themselves.
+    # anime-whisper, Japanese Qwen3-ASR and Cohere 2.0 cut speech with the ASMR VAD themselves.
     self_segmenting = settings.asr_backend == "anime_whisper" or (
-        settings.asr_backend == "qwen3_asr" and source_language == "ja"
+        settings.asr_backend in {"qwen3_asr", "cohere_transcribe_2"} and source_language == "ja"
     )
     if settings.asr_vad_mode == "asmr" and not self_segmenting:
         if source_language != "ja":

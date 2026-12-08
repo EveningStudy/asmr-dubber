@@ -88,6 +88,29 @@ class ModelBackend:
 
 
 ASR_BACKENDS: dict[str, ModelBackend] = {
+    "cohere_transcribe_2": ModelBackend(
+        id="cohere_transcribe_2",
+        label="Cohere Transcribe 2.0（日/英/中）",
+        kind="asr",
+        runtime="command",
+        default_model="CohereLabs/cohere-transcribe-2.0",
+        models=("CohereLabs/cohere-transcribe-2.0",),
+        help=(
+            "Cohere 2B 多语言语音识别与 10ms 词级对齐模型（Apache 2.0），"
+            "独立 Transformers 5 环境；日语自动搭配 ASMR VAD 与轻声提拉，速度快、抗噪强。"
+        ),
+        setup="在模型页下载；优先 ModelScope，失败后回退官方固定快照。",
+        installer="isolated",
+        support_level="experimental",
+        devices=("cpu", "cuda"),
+        minimum_vram_gb=5,
+        recommended_vram_gb=6,
+        disk_gb=8,
+        homepage="https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+        execution=ExecutionCapabilities(
+            batch_strategy="internal_chunks", progress_strategy="streamed_process"
+        ),
+    ),
     "moss_transcribe_diarize": ModelBackend(
         id="moss_transcribe_diarize",
         label="MOSS-Transcribe-Diarize 0.9B（日/英/中）",

@@ -356,7 +356,13 @@ def remove(identifier):
     settings = current()
     home = portable_home()
     candidates = []
-    if identifier == "moss_transcribe_diarize":
+    if identifier == "cohere_transcribe_2":
+        from .. import cohere_transcribe
+
+        candidates.append(cohere_transcribe.model_directory())
+        if cohere_transcribe.runtime_root().exists():
+            candidates.append(cohere_transcribe.runtime_root())
+    elif identifier == "moss_transcribe_diarize":
         from .. import moss
 
         candidates.append(moss.model_directory())

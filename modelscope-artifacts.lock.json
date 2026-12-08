@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "3.0.2",
+  "release": "3.0.3",
   "repository": "EveningStudyW/ASMR-Dubber-Portable-Mirror",
   "revision": "master",
   "artifacts": [
@@ -213,6 +213,78 @@
       "path": "artifacts/models/moss-transcribe-diarize/704aa4a9c304e8520be88901e0d1960158ef5b15/LICENSE",
       "size": 11357,
       "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "id": "cohere-transcribe-2-README-md",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/README.md",
+      "size": 33349,
+      "sha256": "478743c318f4ddf0107c60c3513018ed0ad3c85cd50f7a25a618c8a331273fa1"
+    },
+    {
+      "id": "cohere-transcribe-2-alignment_tokenizer-tokenizer-json",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/alignment_tokenizer/tokenizer.json",
+      "size": 1639617,
+      "sha256": "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
+    },
+    {
+      "id": "cohere-transcribe-2-alignment_tokenizer-tokenizer_config-json",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/alignment_tokenizer/tokenizer_config.json",
+      "size": 269,
+      "sha256": "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68"
+    },
+    {
+      "id": "cohere-transcribe-2-chat_template-jinja",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/chat_template.jinja",
+      "size": 1921,
+      "sha256": "54a355aeca36937a3152140f93316847497717c68bdcbd534ec0db154812746c"
+    },
+    {
+      "id": "cohere-transcribe-2-config-json",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/config.json",
+      "size": 1938,
+      "sha256": "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68"
+    },
+    {
+      "id": "cohere-transcribe-2-generation_config-json",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/generation_config.json",
+      "size": 250,
+      "sha256": "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4"
+    },
+    {
+      "id": "cohere-transcribe-2-model-safetensors",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/model.safetensors",
+      "size": 4294823566,
+      "sha256": "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30"
+    },
+    {
+      "id": "cohere-transcribe-2-processor_config-json",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/processor_config.json",
+      "size": 1187,
+      "sha256": "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773"
+    },
+    {
+      "id": "cohere-transcribe-2-special_tokens_map-json",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/special_tokens_map.json",
+      "size": 4086,
+      "sha256": "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf"
+    },
+    {
+      "id": "cohere-transcribe-2-tokenizer-json",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/tokenizer.json",
+      "size": 1816684,
+      "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"
+    },
+    {
+      "id": "cohere-transcribe-2-tokenizer_config-json",
+      "path": "artifacts/models/cohere-transcribe-2/48365bd792a8542f8a833ee468c261106a9dc80d/tokenizer_config.json",
+      "size": 4238,
+      "sha256": "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3"
+    },
+    {
+      "id": "cohere-transcribe-2-transformers-wheel",
+      "path": "artifacts/runtimes/cohere-transcribe-2/4d3c8dcf9064055d92f5ff36b6b5e25706cb79c0/transformers-5.28.0.dev0-py3-none-any.whl",
+      "size": 15389017,
+      "sha256": "32368abffa047defe97f316bb0f2324ed548e81796b7988bc778e0f95967e801"
     }
   ],
   "sidecar_verified_archives": [

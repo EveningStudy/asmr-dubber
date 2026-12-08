@@ -248,6 +248,7 @@ class UserSettings(ProjectSettings):
             ):
                 value["chinese_target_active_rms_dbfs"] = value["chinese_max_active_rms_dbfs"]
             if "asr_backend" in value and value.get("asr_backend") not in {
+                "cohere_transcribe_2",
                 "moss_transcribe_diarize",
                 "generic_asr_api",
                 "parakeet_nemo",

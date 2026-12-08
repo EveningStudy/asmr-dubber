@@ -4,7 +4,7 @@ English | [中文](../PARAMETERS.md)
 
 # Complete parameter reference
 
-Generated from `services/parameters.py`: **248 fields**. Schema defaults differ from saved values. Backend/language choices can set effective models, prompts, devices and voices; see the feature chapters.
+Generated from `services/parameters.py`: **252 fields**. Schema defaults differ from saved values. Backend/language choices can set effective models, prompts, devices and voices; see the feature chapters.
 
 Project fields appear in project panels/new defaults; global fields affect future projects/queue entries. Always means no static visibility condition; expand advanced groups. Options can depend on backend. Validation also checks cross-field dependencies, language and JSON contracts.
 
@@ -40,19 +40,19 @@ Paths use `<program>` instead of this checkout. Empty prompts use built-in langu
 
 | Key / label | Type / scope | Default | Range / options | Display condition |
 |---|---|---|---|---|
-| `asr_backend`<br>ASR backend | string<br>project | `anime_whisper` | parakeet_nemo, moss_transcribe_diarize, anime_whisper, kotoba_whisper, faster_whisper, qwen3_asr, generic_asr_api | Always |
+| `asr_backend`<br>ASR backend | string<br>project | `anime_whisper` | anime_whisper, parakeet_nemo, moss_transcribe_diarize, kotoba_whisper, faster_whisper, cohere_transcribe_2, qwen3_asr, generic_asr_api | Always |
 | `asr_model`<br>Version | string<br>project | `litagin/anime-whisper` | Backend-dependent | Always |
-| `asr_batch_size`<br>Batch size | integer<br>project | `1` | ≥1; ≤32 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper"] |
+| `asr_batch_size`<br>Batch size | integer<br>project | `1` | ≥1; ≤32 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
 | `asr_device`<br>Device | string<br>project | `cuda` | cuda, cpu | Always |
 | `asr_compute_type`<br>Compute precision | string<br>project | `float16` | — | asr_backend in ["faster_whisper","kotoba_whisper"] |
 | `asr_beam_size`<br>Beam size | integer<br>project | `5` | ≥1; ≤100 | asr_backend in ["faster_whisper"] |
 | `asr_vad_filter`<br>Use native VAD | boolean<br>project | `false` | — | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper"] |
 | `asr_vad_mode`<br>Mode | string<br>project | `off` | off, backend, asmr | Always |
 | `asr_vad_min_silence_ms`<br>VAD minimum silence | integer<br>project | `500` | ≥50; ≤10000 | asr_vad_mode in ["backend"] |
-| `asr_asmr_vad_threshold`<br>ASMR VAD speech threshold | number<br>project | `0.35` | ≥0.05; ≤0.95 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr"]) |
-| `asr_asmr_vad_min_speech_ms`<br>ASMR VAD minimum speech | integer<br>project | `150` | ≥20; ≤10000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr"]) |
-| `asr_asmr_vad_min_silence_ms`<br>ASMR VAD minimum silence | integer<br>project | `100` | ≥20; ≤10000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr"]) |
-| `asr_asmr_vad_speech_pad_ms`<br>ASMR VAD boundary padding | integer<br>project | `200` | ≥0; ≤5000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr"]) |
+| `asr_asmr_vad_threshold`<br>ASMR VAD speech threshold | number<br>project | `0.35` | ≥0.05; ≤0.95 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr","cohere_transcribe_2"]) |
+| `asr_asmr_vad_min_speech_ms`<br>ASMR VAD minimum speech | integer<br>project | `150` | ≥20; ≤10000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr","cohere_transcribe_2"]) |
+| `asr_asmr_vad_min_silence_ms`<br>ASMR VAD minimum silence | integer<br>project | `100` | ≥20; ≤10000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr","cohere_transcribe_2"]) |
+| `asr_asmr_vad_speech_pad_ms`<br>ASMR VAD boundary padding | integer<br>project | `200` | ≥0; ≤5000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr","cohere_transcribe_2"]) |
 | `aligner_model`<br>Alignment model | string<br>project | `Qwen/Qwen3-ForcedAligner-0.6B` | — | Always |
 | `asr_forced_alignment_enabled`<br>Qwen3 alignment | boolean<br>project | `false` | — | Always |
 | `asr_diarize_speakers`<br>Automatically separate speakers | boolean<br>project | `false` | — | Always |
@@ -82,18 +82,22 @@ Paths use `<program>` instead of this checkout. Empty prompts use built-in langu
 | `asr_moss_hotwords`<br>Hotwords | string<br>project | Empty | — | asr_backend in ["moss_transcribe_diarize"] |
 | `asr_moss_generation_params`<br>Additional generation parameters (JSON) | string<br>project | `{}` | — | asr_backend in ["moss_transcribe_diarize"] |
 | `asr_moss_timeout_seconds`<br>Inference timeout | number<br>project | `7200.0` | ≥30; ≤86400 | asr_backend in ["moss_transcribe_diarize"] |
+| `asr_cohere_transcript_mode`<br>Transcript style | string<br>project | `verbatim` | verbatim, clean | asr_backend in ["cohere_transcribe_2"] |
+| `asr_cohere_dtype`<br>Precision | string<br>project | `auto` | auto, bfloat16, float16, float32 | asr_backend in ["cohere_transcribe_2"] |
+| `asr_cohere_chunk_seconds`<br>Max segment length | number<br>project | `15.0` | ≥5.0; ≤35.0 | asr_backend in ["cohere_transcribe_2"] |
+| `asr_cohere_timeout_seconds`<br>Inference timeout | number<br>project | `3600.0` | ≥30.0; ≤86400.0 | asr_backend in ["cohere_transcribe_2"] |
 | `asr_review_enabled`<br>Multi-model review | boolean<br>project | `false` | — | Always |
 | `asr_review_mode`<br>Review handling | string<br>project | `suggest` | suggest, conservative | asr_review_enabled in [true] |
 | `asr_review_window_seconds`<br>Common review clip target | number<br>project | `30.0` | ≥10.0; ≤90.0 | asr_review_enabled in [true] |
 | `asr_review_context_seconds`<br>Review context | number<br>project | `0.5` | ≥0.0; ≤3.0 | asr_review_enabled in [true] |
-| `asr_review_models`<br>Review models | array<br>project | `["parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo","kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.2"]` | max items 6; moss_transcribe_diarize&#124;OpenMOSS-Team/MOSS-Transcribe-Diarize, parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo, parakeet_nemo&#124;nvidia/parakeet-tdt_ctc-0.6b-ja, qwen3_asr&#124;Qwen/Qwen3-ASR-1.7B, qwen3_asr&#124;jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame, anime_whisper&#124;litagin/anime-whisper, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.2, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.1, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.0, faster_whisper&#124;large-v2, faster_whisper&#124;kotoba-tech/kotoba-whisper-v2.0-faster, faster_whisper&#124;distil-large-v2, faster_whisper&#124;large-v3, faster_whisper&#124;large-v3-turbo, faster_whisper&#124;medium, faster_whisper&#124;small | asr_review_enabled in [true] |
+| `asr_review_models`<br>Review models | array<br>project | `["parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo","kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.2"]` | max items 6; cohere_transcribe_2&#124;CohereLabs/cohere-transcribe-2.0, moss_transcribe_diarize&#124;OpenMOSS-Team/MOSS-Transcribe-Diarize, parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo, parakeet_nemo&#124;nvidia/parakeet-tdt_ctc-0.6b-ja, qwen3_asr&#124;Qwen/Qwen3-ASR-1.7B, qwen3_asr&#124;jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame, anime_whisper&#124;litagin/anime-whisper, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.2, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.1, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.0, faster_whisper&#124;large-v2, faster_whisper&#124;kotoba-tech/kotoba-whisper-v2.0-faster, faster_whisper&#124;distil-large-v2, faster_whisper&#124;large-v3, faster_whisper&#124;large-v3-turbo, faster_whisper&#124;medium, faster_whisper&#124;small | asr_review_enabled in [true] |
 | `asr_review_text_priority_model`<br>Primary transcript source | string<br>project | `parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo` | — | asr_review_enabled in [true] |
 | `asr_review_timestamp_priority_model`<br>Final timestamp source | string<br>project | `qwen_forced_aligner&#124;Qwen/Qwen3-ForcedAligner-0.6B` | — | asr_review_enabled in [true] |
 | `asr_review_background`<br>Work, characters & scene context | string<br>project | Empty | — | asr_review_enabled in [true] |
 | `asr_review_prompt`<br>ASR review prompt | string<br>project | Built-in template; see [PROMPTS](PROMPTS.md) | — | asr_review_enabled in [true] |
 | `asr_review_max_drift_seconds`<br>Allowed timestamp drift | number<br>project | `1.5` | ≥0.1; ≤10.0 | asr_review_enabled in [true] |
-| `pause_split_seconds`<br>Pause ends a sentence after | number<br>project | `0.55` | ≥0.1; ≤5.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper"] |
-| `max_sentence_seconds`<br>Maximum sentence length | number<br>project | `15.0` | ≥2.0; ≤60.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper"] |
+| `pause_split_seconds`<br>Pause ends a sentence after | number<br>project | `0.55` | ≥0.1; ≤5.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
+| `max_sentence_seconds`<br>Maximum sentence length | number<br>project | `15.0` | ≥2.0; ≤60.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
 | `default_source_language`<br>Audio language | string<br>global | `ja` | ja, en, zh | Always |
 
 ## Translation

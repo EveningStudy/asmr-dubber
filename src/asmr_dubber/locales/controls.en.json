@@ -771,5 +771,16 @@
   "[未标注] {rest}": "[Unassigned] {rest}",
   "说话人编号不能为空且不能超过 32 个字符。": "Speaker ID must be non-empty and at most 32 characters.",
   "请先为 {speaker} 选择外部参考音频。": "Choose an external reference audio file for {speaker} first.",
-  "未知的参考音色模式：{mode}": "Unknown speaker reference mode: {mode}"
+  "未知的参考音色模式：{mode}": "Unknown speaker reference mode: {mode}",
+  "Cohere Transcribe 2.0（日/英/中）": "Cohere Transcribe 2.0 (JA/EN/ZH)",
+  "Cohere Transcribe 2.0 参数": "Cohere Transcribe 2.0 parameters",
+  "Cohere 2B 多语言语音识别与 10ms 词级对齐模型（Apache 2.0），独立 Transformers 5 环境；日语自动搭配 ASMR VAD 与轻声提拉，速度快、抗噪强。": "Cohere 2B multilingual ASR with built-in 10ms word alignment (Apache 2.0) in its own Transformers 5 runtime; Japanese automatically uses ASMR VAD and whisper leveling.",
+  "转写风格": "Transcript style",
+  "逐字保留口语/语气（推荐）": "Verbatim (keep fillers, recommended)",
+  "精简去口癖": "Clean (remove fillers)",
+  "最长分段时长": "Max segment length",
+  "缺少 Cohere Transcribe 2.0 独立运行环境": "The separate Cohere Transcribe 2.0 runtime is not installed",
+  "Cohere Transcribe 2.0 加载模型（{device}, {dtype}）": "Cohere Transcribe 2.0 loading the model ({device}, {dtype})",
+  "Cohere Transcribe 2.0 识别分块 {current}/{total}": "Cohere Transcribe 2.0 recognizing chunk {current}/{total}",
+  "Cohere Transcribe 2.0 初始化中（共 {total} 段）": "Initializing Cohere Transcribe 2.0 ({total} segments)"
 }

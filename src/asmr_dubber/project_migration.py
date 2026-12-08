@@ -67,6 +67,7 @@ def normalize_project_settings_dict(value: Any) -> Any:
         return value
     value = flatten_grouped_settings(value)
     supported_asr = {
+        "cohere_transcribe_2",
         "moss_transcribe_diarize",
         "generic_asr_api",
         "parakeet_nemo",
@@ -91,12 +92,13 @@ def normalize_project_settings_dict(value: Any) -> Any:
         value["asr_backend"] = FALLBACK_ASR_BACKEND
         value["asr_model"] = FALLBACK_ASR_MODEL
     if value.get("asr_backend") == "moss_transcribe_diarize":
-        from . import moss
+        from . import cohere_transcribe, moss
 
         cur_asr_model = str(value.get("asr_model") or "").strip()
         other_defaults = {
             RECOMMENDED_ASR_MODEL,
             FALLBACK_ASR_MODEL,
+            cohere_transcribe.MODEL_ID,
             "Qwen/Qwen3-ASR-1.7B",
             "jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame",
             "kotoba-tech/kotoba-whisper-v2.2",
@@ -107,6 +109,24 @@ def normalize_project_settings_dict(value: Any) -> Any:
         }
         if cur_asr_model in other_defaults:
             value["asr_model"] = moss.MODEL_ID
+    if value.get("asr_backend") == "cohere_transcribe_2":
+        from . import cohere_transcribe, moss
+
+        cur_asr_model = str(value.get("asr_model") or "").strip()
+        other_defaults = {
+            RECOMMENDED_ASR_MODEL,
+            FALLBACK_ASR_MODEL,
+            moss.MODEL_ID,
+            "Qwen/Qwen3-ASR-1.7B",
+            "jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame",
+            "kotoba-tech/kotoba-whisper-v2.2",
+            "large-v2",
+            "large-v3",
+            "large-v3-turbo",
+            "",
+        }
+        if cur_asr_model in other_defaults:
+            value["asr_model"] = cohere_transcribe.MODEL_ID
     if "tts_backend" in value and value.get("tts_backend") not in supported_tts:
         value["tts_backend"] = RECOMMENDED_TTS_BACKEND
         value["tts_model"] = RECOMMENDED_TTS_MODEL
@@ -386,7 +406,13 @@ def adapt_settings_values_for_source_language(
     model = str(out.get("asr_model", ""))
     if (
         out.get("asr_backend")
-        not in {"faster_whisper", "generic_asr_api", "moss_transcribe_diarize", "qwen3_asr"}
+        not in {
+            "cohere_transcribe_2",
+            "faster_whisper",
+            "generic_asr_api",
+            "moss_transcribe_diarize",
+            "qwen3_asr",
+        }
         or model.startswith("kotoba-tech/")
         or (source_language == "zh" and (model.endswith(".en") or "distil" in model.lower()))
     ):
@@ -396,7 +422,9 @@ def adapt_settings_values_for_source_language(
     review_models = [
         str(item)
         for item in out.get("asr_review_models") or []
-        if str(item).startswith(("faster_whisper|", "moss_transcribe_diarize|"))
+        if str(item).startswith(
+            ("cohere_transcribe_2|", "faster_whisper|", "moss_transcribe_diarize|")
+        )
         and "kotoba-tech/kotoba-whisper" not in str(item)
     ]
     if source_language == "zh":

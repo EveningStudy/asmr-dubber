@@ -4,7 +4,7 @@
 
 # 完整参数参考
 
-按当前 `services/parameters.py` 清单生成，**248 个字段全部列出**。这是 schema 默认值，不是已保存值。后端/语言可能带入不同模型、Prompt、设备或音色；操作讲解见对应功能章节。
+按当前 `services/parameters.py` 清单生成，**252 个字段全部列出**。这是 schema 默认值，不是已保存值。后端/语言可能带入不同模型、Prompt、设备或音色；操作讲解见对应功能章节。
 
 项目字段出现在项目/新默认中；全局字段作用于全局/新项目/新队列。Always 表示无静态显示条件，高级分组仍需展开。选项可能随后端变化；校验还包括跨字段依赖、语言能力与 JSON 合同。
 
@@ -40,19 +40,19 @@
 
 | 键 / 界面名称 | 类型 / 范围归属 | 默认值 | 范围 / 可选值 | 显示条件 |
 |---|---|---|---|---|
-| `asr_backend`<br>识别模型 | string<br>project | `anime_whisper` | parakeet_nemo, moss_transcribe_diarize, anime_whisper, kotoba_whisper, faster_whisper, qwen3_asr, generic_asr_api | Always |
+| `asr_backend`<br>识别模型 | string<br>project | `anime_whisper` | anime_whisper, parakeet_nemo, moss_transcribe_diarize, kotoba_whisper, faster_whisper, cohere_transcribe_2, qwen3_asr, generic_asr_api | Always |
 | `asr_model`<br>版本 | string<br>project | `litagin/anime-whisper` | 随所选后端 | Always |
-| `asr_batch_size`<br>批量大小 | integer<br>project | `1` | ≥1; ≤32 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper"] |
+| `asr_batch_size`<br>批量大小 | integer<br>project | `1` | ≥1; ≤32 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
 | `asr_device`<br>运行在 | string<br>project | `cuda` | cuda, cpu | Always |
 | `asr_compute_type`<br>精度 | string<br>project | `float16` | — | asr_backend in ["faster_whisper","kotoba_whisper"] |
 | `asr_beam_size`<br>束搜索大小 | integer<br>project | `5` | ≥1; ≤100 | asr_backend in ["faster_whisper"] |
 | `asr_vad_filter`<br>使用模型自带 VAD | boolean<br>project | `false` | — | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper"] |
 | `asr_vad_mode`<br>方式 | string<br>project | `off` | off, backend, asmr | Always |
 | `asr_vad_min_silence_ms`<br>VAD 最短静音 | integer<br>project | `500` | ≥50; ≤10000 | asr_vad_mode in ["backend"] |
-| `asr_asmr_vad_threshold`<br>ASMR VAD 语音阈值 | number<br>project | `0.35` | ≥0.05; ≤0.95 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr"]) |
-| `asr_asmr_vad_min_speech_ms`<br>ASMR VAD 最短语音 | integer<br>project | `150` | ≥20; ≤10000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr"]) |
-| `asr_asmr_vad_min_silence_ms`<br>ASMR VAD 最短静音 | integer<br>project | `100` | ≥20; ≤10000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr"]) |
-| `asr_asmr_vad_speech_pad_ms`<br>ASMR VAD 边界保留 | integer<br>project | `200` | ≥0; ≤5000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr"]) |
+| `asr_asmr_vad_threshold`<br>ASMR VAD 语音阈值 | number<br>project | `0.35` | ≥0.05; ≤0.95 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr","cohere_transcribe_2"]) |
+| `asr_asmr_vad_min_speech_ms`<br>ASMR VAD 最短语音 | integer<br>project | `150` | ≥20; ≤10000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr","cohere_transcribe_2"]) |
+| `asr_asmr_vad_min_silence_ms`<br>ASMR VAD 最短静音 | integer<br>project | `100` | ≥20; ≤10000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr","cohere_transcribe_2"]) |
+| `asr_asmr_vad_speech_pad_ms`<br>ASMR VAD 边界保留 | integer<br>project | `200` | ≥0; ≤5000 | Always AND (asr_vad_mode in ["asmr"] OR asr_backend in ["anime_whisper","qwen3_asr","cohere_transcribe_2"]) |
 | `aligner_model`<br>时间对齐模型 | string<br>project | `Qwen/Qwen3-ForcedAligner-0.6B` | — | Always |
 | `asr_forced_alignment_enabled`<br>Qwen3 时间对齐 | boolean<br>project | `false` | — | Always |
 | `asr_diarize_speakers`<br>自动区分说话人 | boolean<br>project | `false` | — | Always |
@@ -82,18 +82,22 @@
 | `asr_moss_hotwords`<br>热词提示 | string<br>project | 空 | — | asr_backend in ["moss_transcribe_diarize"] |
 | `asr_moss_generation_params`<br>其他生成参数（JSON） | string<br>project | `{}` | — | asr_backend in ["moss_transcribe_diarize"] |
 | `asr_moss_timeout_seconds`<br>整次推理超时 | number<br>project | `7200.0` | ≥30; ≤86400 | asr_backend in ["moss_transcribe_diarize"] |
+| `asr_cohere_transcript_mode`<br>转写风格 | string<br>project | `verbatim` | verbatim, clean | asr_backend in ["cohere_transcribe_2"] |
+| `asr_cohere_dtype`<br>计算精度 | string<br>project | `auto` | auto, bfloat16, float16, float32 | asr_backend in ["cohere_transcribe_2"] |
+| `asr_cohere_chunk_seconds`<br>最长分段时长 | number<br>project | `15.0` | ≥5.0; ≤35.0 | asr_backend in ["cohere_transcribe_2"] |
+| `asr_cohere_timeout_seconds`<br>整次推理超时 | number<br>project | `3600.0` | ≥30.0; ≤86400.0 | asr_backend in ["cohere_transcribe_2"] |
 | `asr_review_enabled`<br>多模型复核 | boolean<br>project | `false` | — | Always |
 | `asr_review_mode`<br>复核方式 | string<br>project | `suggest` | suggest, conservative | asr_review_enabled in [true] |
 | `asr_review_window_seconds`<br>每段长度 | number<br>project | `30.0` | ≥10.0; ≤90.0 | asr_review_enabled in [true] |
 | `asr_review_context_seconds`<br>前后多听 | number<br>project | `0.5` | ≥0.0; ≤3.0 | asr_review_enabled in [true] |
-| `asr_review_models`<br>复核模型 | array<br>project | `["parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo","kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.2"]` | max items 6; moss_transcribe_diarize&#124;OpenMOSS-Team/MOSS-Transcribe-Diarize, parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo, parakeet_nemo&#124;nvidia/parakeet-tdt_ctc-0.6b-ja, qwen3_asr&#124;Qwen/Qwen3-ASR-1.7B, qwen3_asr&#124;jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame, anime_whisper&#124;litagin/anime-whisper, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.2, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.1, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.0, faster_whisper&#124;large-v2, faster_whisper&#124;kotoba-tech/kotoba-whisper-v2.0-faster, faster_whisper&#124;distil-large-v2, faster_whisper&#124;large-v3, faster_whisper&#124;large-v3-turbo, faster_whisper&#124;medium, faster_whisper&#124;small | asr_review_enabled in [true] |
+| `asr_review_models`<br>复核模型 | array<br>project | `["parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo","kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.2"]` | max items 6; cohere_transcribe_2&#124;CohereLabs/cohere-transcribe-2.0, moss_transcribe_diarize&#124;OpenMOSS-Team/MOSS-Transcribe-Diarize, parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo, parakeet_nemo&#124;nvidia/parakeet-tdt_ctc-0.6b-ja, qwen3_asr&#124;Qwen/Qwen3-ASR-1.7B, qwen3_asr&#124;jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame, anime_whisper&#124;litagin/anime-whisper, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.2, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.1, kotoba_whisper&#124;kotoba-tech/kotoba-whisper-v2.0, faster_whisper&#124;large-v2, faster_whisper&#124;kotoba-tech/kotoba-whisper-v2.0-faster, faster_whisper&#124;distil-large-v2, faster_whisper&#124;large-v3, faster_whisper&#124;large-v3-turbo, faster_whisper&#124;medium, faster_whisper&#124;small | asr_review_enabled in [true] |
 | `asr_review_text_priority_model`<br>文字优先 | string<br>project | `parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo` | — | asr_review_enabled in [true] |
 | `asr_review_timestamp_priority_model`<br>时间优先 | string<br>project | `qwen_forced_aligner&#124;Qwen/Qwen3-ForcedAligner-0.6B` | — | asr_review_enabled in [true] |
 | `asr_review_background`<br>背景说明 | string<br>project | 空 | — | asr_review_enabled in [true] |
 | `asr_review_prompt`<br>复核 Prompt | string<br>project | 内置模板，见 [Prompt](PROMPTS.md) | — | asr_review_enabled in [true] |
 | `asr_review_max_drift_seconds`<br>最大时间偏差 | number<br>project | `1.5` | ≥0.1; ≤10.0 | asr_review_enabled in [true] |
-| `pause_split_seconds`<br>停顿多久算一句结束 | number<br>project | `0.55` | ≥0.1; ≤5.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper"] |
-| `max_sentence_seconds`<br>单句最长 | number<br>project | `15.0` | ≥2.0; ≤60.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper"] |
+| `pause_split_seconds`<br>停顿多久算一句结束 | number<br>project | `0.55` | ≥0.1; ≤5.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
+| `max_sentence_seconds`<br>单句最长 | number<br>project | `15.0` | ≥2.0; ≤60.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
 | `default_source_language`<br>音频里说的是 | string<br>global | `ja` | ja, en, zh | Always |
 
 ## 翻译

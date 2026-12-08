@@ -1,23 +1,23 @@
-中文 | [English](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.2/docs/en/RELEASE.md)
+中文 | [English](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.3/docs/en/RELEASE.md)
 
-# ASMR Dubber 3.0.2
+# ASMR Dubber 3.0.3
 
-完整的变更列表见[更新日志](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.2/CHANGELOG.md)。
+完整的变更列表见[更新日志](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.3/CHANGELOG.md)。
 
 ## 主要变化
 
-- **自动选参考音频不再误选气声哼唱 / 摇篮曲**：
-  - `pick_reference_sentence` 新增对话语速密度（惩罚长拖音符号与慢唱）、`500–2500 Hz` 实声共振峰丰富度（按有声度门控）以及 `0.65–0.93` 有声度平台区间，并在已有分离人声缓存时优先挑选无背景音效的干声台词，避免因选到气声摇篮曲而让整部作品配音发虚撕哑；多说话人参考选句同步对齐该语速密度策略；
-  - 仍沿用 `16 kHz` 单声道参考提取策略，不使老项目配音缓存失效，也不引入全带宽破音。
-- **完全配音版耳语转气声增加原声门限**：
-  - `replacement_whisper_match` 仅在原声确实偏耳语或重气声（`voiced_ratio < 0.45`）时启动，不再误伤正常清晰说话的台词。
-- （包含 `3.0.1` 的全部改进：IndexTTS2 8 GB 显存优化、Windows 进阶依赖包导入与 8 GB 转录进度修复、首页打开项目文件夹、多说话人第一阶段。）
+- **新增 Cohere Transcribe 2.0（日/英/中）识别模型**：
+  - 2.15B 开源模型（Apache 2.0），运行在独立的 Transformers 5 隔离环境中，不影响现有识别与配音依赖；可在“模型”页按需下载（优先 ModelScope 固定 SHA-256 快照与预构建 `transformers` wheel，失败自动回退官方源）或连同运行环境一键删除；
+  - 内置 10ms 词/字级时间戳对齐（已修复上游 CJK 字节回退汉字丢字问题），无需额外加载 Qwen3 时间对齐模型；日语自动搭配 ASMR VAD 15 秒分段、轻声提拉、纯吐息段保留与防死循环自动重试。
+- **中文字幕数字不断行**：换行时尽量保持单行放得下的小数与科学计数法完整。
+- **新版图标**：更新应用图标、Windows 启动器图标与配套文档截图。
+- （包含 `3.0.2` 的全部改进：自动参考选句防气声摇篮曲误选、完全配音版耳语转气声原声门限。）
 
 ## 下载与升级
 
-Windows 下载 `ASMR-Dubber-windows-portable-v3.0.2.zip`，完整解压到一个路径短的文件夹，运行 `ASMR-Dubber.exe`。
+Windows 下载 `ASMR-Dubber-windows-portable-v3.0.3.zip`，完整解压到一个路径短的文件夹，运行 `ASMR-Dubber.exe`。
 
-从 3.0.0 / 3.0.1 升级：关闭程序后将新版本文件覆盖到原程序目录即可，`.asmr-dubber` 中的项目、设置与已下载模型/运行库（含 IndexTTS2）均可保留，无需重新下载或重传。
+从 3.0.0 / 3.0.1 / 3.0.2 升级：关闭程序后将新版本文件覆盖到原程序目录即可，`.asmr-dubber` 中的项目、设置与已下载模型/运行库（含 IndexTTS2）均可保留，无需重新下载或重传。
 
 从 2.x 升级：先关闭程序并备份，将新版本文件覆盖到原程序目录。保留 `.asmr-dubber` 文件夹，其中包含项目、模型和设置。首次启动会检查并更新基础客户端，已经装好的语音模型不用重新下载。
 

@@ -200,14 +200,15 @@ def _install_backend_unlocked(
             "当前为 wheel/API 安装，不包含便携安装器资源。"
             "本地模型自动安装请使用完整源码或便携发行包；现有 CLI/API 功能不受影响。"
         )
-    if backend_id == "moss_transcribe_diarize":
-        from . import moss
+    if backend_id in {"moss_transcribe_diarize", "cohere_transcribe_2"}:
+        from . import cohere_transcribe, moss
 
+        installer_mod = cohere_transcribe if backend_id == "cohere_transcribe_2" else moss
         uv = runtime_manager._uv_executable()
         if uv is None:
             raise EnvironmentError("找不到 uv，请运行启动器准备安装环境。")
 
-        def run_moss(
+        def run_isolated_asr(
             command: list[str], *, env: dict[str, str]
         ) -> subprocess.CompletedProcess[str]:
             return runtime_manager._run_streaming_process(
@@ -219,9 +220,9 @@ def _install_backend_unlocked(
                 cancel_event=cancel_event,
             )
 
-        return moss.install_runtime(
+        return installer_mod.install_runtime(
             uv,
-            run_moss,
+            run_isolated_asr,
             env=os.environ.copy(),
             log=log_callback or (lambda message: None),
             cancelled=cancel_event.is_set if cancel_event else lambda: False,

@@ -196,6 +196,17 @@ def backend_status(
         return BackendStatus("ready", "可用", "无需 API Key；需要联网")
     if backend.runtime == "http":
         return BackendStatus("external", "外部服务", "保存服务地址后请先用短音频试运行")
+    if backend.id == "cohere_transcribe_2":
+        from . import cohere_transcribe
+
+        if (
+            not cohere_transcribe.runtime_python().is_file()
+            or not (cohere_transcribe.runtime_root() / "ready.json").is_file()
+        ):
+            return BackendStatus("missing", "未安装", "缺少 Cohere Transcribe 2.0 独立运行环境")
+        if not cohere_transcribe.complete_model():
+            return BackendStatus("partial", "模型不完整", "点击下载以校验并恢复固定快照")
+        return BackendStatus("ready", "可用", str(cohere_transcribe.runtime_python()))
     if backend.id == "moss_transcribe_diarize":
         from . import moss
 
@@ -356,7 +367,12 @@ def backend_model_status(
         return overall
     if overall.state == "external":
         return BackendStatus("external", "需连接外部服务确认")
-    if backend.id in {"indextts2_5", "indextts2", "moss_transcribe_diarize"}:
+    if backend.id in {
+        "indextts2_5",
+        "indextts2",
+        "moss_transcribe_diarize",
+        "cohere_transcribe_2",
+    }:
         return overall
 
     repository: str | None = None

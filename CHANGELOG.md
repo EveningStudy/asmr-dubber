@@ -4,9 +4,14 @@
 
 ASMR Dubber 各版本的重要变更记录在此文件中。
 
-## [Unreleased]
+## [3.0.3] - 2026-12-07
 
-- 中文字幕换行时尽量保持能放入一行的小数和科学计数法完整；超出行宽的数字仍按原规则断开。
+### 新增 Cohere Transcribe 2.0 识别后端、字幕换行与图标更新
+- **新增 Cohere Transcribe 2.0（日/英/中）独立识别后端**（`cohere_transcribe.py`、`cohere_manifest.json`、`cohere_worker.py`、`asr_cohere_runner.py`、`model_registry.py`、`runtime_installers.py`）：
+  - 在独立 Transformers 5 运行环境中运行 2.15B 模型（Apache 2.0），与主环境完全隔离；模型页支持一键下载与连同独立环境卸载，优先从 ModelScope 拉取固定 SHA-256 快照与预构建纯 Python `transformers` wheel，失败自动回退官方源。
+  - 修复上游 `CohereAsrV2Processor._split_words` 对 CJK UTF-8 byte-fallback 汉字逐字节解码导致的 10ms 时间戳丢字问题，无需额外加载 Qwen3-ForcedAligner；日语自动结合 ASMR VAD（默认 15s 分组）、轻声提拉与纯吐息段保留，并在单段出现重复循环时自动重试抑制解码。
+- **中文字幕数字不断行**：中文字幕换行时尽量保持能放入一行的小数和科学计数法完整；超出行宽的数字仍按原规则断开。
+- **应用图标与 README 视觉更新**：替换为新版「丝绒晚樱」图标（含 Windows 启动器图标与全套中英文截图）。
 
 ## [3.0.2] - 2026-11-22
 

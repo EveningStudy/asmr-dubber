@@ -4,9 +4,14 @@ English | [中文](CHANGELOG.md)
 
 All notable changes to ASMR Dubber are documented in this file.
 
-## [Unreleased]
+## [3.0.3] - 2026-12-07
 
-- Keep decimals and scientific notation together when wrapping Chinese subtitles if they fit on one line; longer numbers still use the existing hard-break fallback.
+### Cohere Transcribe 2.0 ASR Backend, Subtitle Wrapping & App Icon Refresh
+- **Added Cohere Transcribe 2.0 (JA/EN/ZH) isolated ASR backend** (`cohere_transcribe.py`, `cohere_manifest.json`, `cohere_worker.py`, `asr_cohere_runner.py`, `model_registry.py`, `runtime_installers.py`):
+  - Runs the 2.15B Apache 2.0 model in an isolated Transformers 5 environment without disturbing the main app environment; installable and removable (including its isolated runtime) from the Models page, downloading pinned SHA-256 weights and a prebuilt pure-Python `transformers` wheel from ModelScope first with automatic upstream fallback.
+  - Fixes upstream CJK UTF-8 byte-fallback token splitting in `CohereAsrV2Processor._split_words` so built-in 10ms alignment preserves all kanji without loading an external forced aligner; Japanese tracks automatically use ASMR VAD (15s groups), whisper leveling, nonverbal breath preservation, and per-clip repetition-loop retry.
+- **Chinese subtitle numeric wrapping**: keeps decimals and scientific notation together when wrapping Chinese subtitles if they fit on one line; longer numbers still use the existing hard-break fallback.
+- **App icon & README refresh**: updated the app icon, Windows launcher icon, and screenshots.
 
 ## [3.0.2] - 2026-11-22
 
