@@ -56,6 +56,13 @@ def _transcribe_moss(
         encoding="utf-8",
     )
     process = None
+    asr.logger.info(
+        "MOSS 开始：device=%s dtype=%s chunk=%.0fs windows=%d",
+        settings.asr_device,
+        settings.asr_moss_dtype,
+        settings.asr_moss_chunk_seconds,
+        len(windows),
+    )
     try:
         with log_file.open("w", encoding="utf-8") as output:
             process = asr.subprocess.Popen(
@@ -94,6 +101,8 @@ def _transcribe_moss(
                         if message:
                             saw_progress = True
                             last_message = str(message)
+                            if last_message.startswith("MOSS 已加载到 "):
+                                asr.logger.info("%s", last_message)
                             match = re.search(r"MOSS\s+(?:识别)?分块\s+(\d+)", last_message)
                             if match:
                                 current_window = max(
@@ -135,6 +144,20 @@ def _transcribe_moss(
                 )
         if not sentences and asr._REVIEW_MODELS.get() is None:
             raise AsmrDubberError("MOSS 未识别到带有效时间戳的语音；原有句子表已保留。")
+        runtime = payload.get("runtime")
+        if isinstance(runtime, dict):
+            asr.logger.info(
+                "MOSS 完成：device=%s gpu=%s dtype=%s model_vram_gb=%s peak_vram_gb=%s "
+                "tokens=%s elapsed=%.2fs segments=%d",
+                runtime.get("device"),
+                runtime.get("gpu_name") or "-",
+                runtime.get("precision"),
+                runtime.get("model_vram_gb"),
+                runtime.get("peak_vram_gb"),
+                runtime.get("generated_tokens"),
+                float(runtime.get("elapsed_seconds") or 0.0),
+                len(sentences),
+            )
         return sentences, source_language
     finally:
         if process is not None:

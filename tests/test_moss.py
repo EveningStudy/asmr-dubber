@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import threading
 
 import httpx
@@ -9,7 +10,7 @@ from pydantic import ValidationError
 from asmr_dubber import moss
 from asmr_dubber.errors import AsmrDubberError, InstallPausedError
 from asmr_dubber.models import ProjectSettings, Sentence, settings_for_source_language
-from asmr_dubber.moss_worker import parse_transcript
+from asmr_dubber.moss_worker import TokenRateStreamer, parse_transcript
 from asmr_dubber.services.parameters import catalog, visible
 from asmr_dubber.task_control import CancellationToken
 
@@ -223,3 +224,129 @@ def test_moss_removal_and_concrete_model_status(tmp_path, monkeypatch):
     assert python.exists()
     assert backend_model_status(spec, settings.asr_model).state == "partial"
     assert ProjectSettings(asr_moss_prompt="").asr_moss_prompt == moss.DEFAULT_PROMPT
+
+
+def test_token_rate_streamer_reports_recent_decode_speed_excluding_prefill():
+    class FakeTokens:
+        def __init__(self, count: int) -> None:
+            self._count = count
+
+        def numel(self) -> int:
+            return self._count
+
+    now = [100.0]
+    messages: list[str] = []
+    streamer = TokenRateStreamer(
+        prompt_length=120,
+        window_index=1,
+        report_fn=messages.append,
+        clock=lambda: now[0],
+        interval=64,
+    )
+    # Prompt submission must not start decode timing or emit progress.
+    streamer.put(FakeTokens(120))
+    assert messages == []
+
+    # Simulate slow prefill before the first generated token arrives.
+    now[0] = 115.0
+    streamer.put(FakeTokens(1))
+    assert messages == []
+
+    # Remaining 63 tokens in 3.15s -> 20.0 tok/s.
+    for _ in range(63):
+        now[0] += 0.05
+        streamer.put(FakeTokens(1))
+    assert messages == ["MOSS 分块 2：已生成 64 Tokens（20.0 tok/s）"]
+
+    # Next 64 tokens faster (1.60s -> 40.0 tok/s) reflects immediately.
+    for _ in range(64):
+        now[0] += 0.025
+        streamer.put(FakeTokens(1))
+    assert messages[-1] == "MOSS 分块 2：已生成 128 Tokens（40.0 tok/s）"
+
+    # Zero elapsed time falls back cleanly without division by zero.
+    for _ in range(64):
+        streamer.put(FakeTokens(1))
+    assert messages[-1] == "MOSS 分块 2：已生成 192 Tokens"
+
+
+def test_moss_runner_logs_loaded_gpu_vram_and_runtime_summary(tmp_path, monkeypatch, caplog):
+    import numpy as np
+    import soundfile as sf
+
+    from asmr_dubber import asr
+
+    audio = tmp_path / "audio.wav"
+    sf.write(audio, np.ones(16_000 * 35, dtype=np.float32) * 0.1, 16_000)
+    monkeypatch.setattr(moss, "runtime_python", lambda: tmp_path / "python")
+    (tmp_path / "python").touch()
+    monkeypatch.setattr(moss, "complete_model", lambda **kwargs: True)
+    monkeypatch.setattr(asr, "portable_home", lambda: tmp_path)
+
+    class Process:
+        def __init__(self, command, **kwargs):
+            self._polls = 0
+            self.returncode = 0
+            stdout_file = kwargs["stdout"]
+            stdout_file.write(
+                json.dumps(
+                    {
+                        "progress": (
+                            "MOSS 已加载到 NVIDIA GeForce RTX 4060 Laptop GPU"
+                            "（bfloat16，已占显存 1.69 GB）"
+                        )
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+            stdout_file.write(
+                json.dumps(
+                    {"progress": "MOSS 分块 2：已生成 64 Tokens（25.0 tok/s）"},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+            stdout_file.flush()
+            result = {
+                "segments": [{"text": "Hi", "start": 0.1, "end": 1.0, "speaker": "c0001:S01"}],
+                "runtime": {
+                    "device": "cuda:0",
+                    "precision": "bfloat16",
+                    "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+                    "model_vram_gb": 1.69,
+                    "peak_vram_gb": 2.41,
+                    "generated_tokens": 64,
+                    "elapsed_seconds": 3.5,
+                },
+            }
+            from pathlib import Path
+
+            Path(command[-1]).write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+
+        def poll(self):
+            self._polls += 1
+            return None if self._polls == 1 else 0
+
+    monkeypatch.setattr(asr.subprocess, "Popen", Process)
+    monkeypatch.setattr(asr, "terminate_process_tree", lambda process: None)
+    updates: list[tuple[str, int, int]] = []
+    settings = ProjectSettings(
+        asr_backend="moss_transcribe_diarize",
+        asr_model=moss.MODEL_ID,
+        asr_moss_chunk_seconds=15,
+    )
+    with caplog.at_level(logging.INFO, logger=asr.logger.name):
+        rows, _ = asr.transcribe_source(
+            audio,
+            settings,
+            "en",
+            progress=lambda msg, cur, tot: updates.append((msg, cur, tot)),
+        )
+    assert len(rows) == 1
+    assert any("已占显存 1.69 GB" in msg for msg, _, _ in updates)
+    assert any("25.0 tok/s" in msg and cur == 1 for msg, cur, _ in updates)
+    log_text = "\n".join(record.getMessage() for record in caplog.records)
+    assert "MOSS 开始：device=cuda" in log_text
+    assert "MOSS 已加载到 NVIDIA GeForce RTX 4060 Laptop GPU" in log_text
+    assert "peak_vram_gb=2.41" in log_text

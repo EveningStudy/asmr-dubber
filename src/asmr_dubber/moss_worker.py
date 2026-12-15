@@ -7,6 +7,8 @@ import json
 import math
 import re
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -33,6 +35,55 @@ def parse_transcript(text: str, duration: float) -> list[dict]:
 
 def report(message: str) -> None:
     print(json.dumps({"progress": message}, ensure_ascii=False), flush=True)
+
+
+class TokenRateStreamer:
+    """Report MOSS generation progress and recent decode throughput every N tokens."""
+
+    def __init__(
+        self,
+        prompt_length: int,
+        window_index: int,
+        *,
+        report_fn: Callable[[str], None] = report,
+        clock: Callable[[], float] = time.monotonic,
+        interval: int = 64,
+    ) -> None:
+        self.count = -prompt_length
+        self.window_index = window_index
+        self.report = report_fn
+        self._clock = clock
+        self._interval = interval
+        self._last_count = 0
+        self._last_time: float | None = None
+
+    def put(self, tokens) -> None:
+        self.count += tokens.numel()
+        if self.count <= 0:
+            return
+        now = self._clock()
+        if self._last_time is None:
+            self._last_count = self.count
+            self._last_time = now
+            if self.count % self._interval == 0:
+                self.report(f"MOSS 分块 {self.window_index + 1}：已生成 {self.count} Tokens")
+            return
+        if self.count % self._interval == 0:
+            elapsed = now - self._last_time
+            delta = self.count - self._last_count
+            self._last_count = self.count
+            self._last_time = now
+            if elapsed > 0 and delta > 0:
+                rate = delta / elapsed
+                self.report(
+                    f"MOSS 分块 {self.window_index + 1}：已生成 {self.count} Tokens"
+                    f"（{rate:.1f} tok/s）"
+                )
+            else:
+                self.report(f"MOSS 分块 {self.window_index + 1}：已生成 {self.count} Tokens")
+
+    def end(self) -> None:
+        pass
 
 
 def run(request: dict) -> dict:
@@ -64,6 +115,7 @@ def run(request: dict) -> dict:
     dtype = getattr(torch, precision)
     if device == "cpu" and dtype != torch.float32:
         raise ValueError("MOSS CPU 推理请使用 auto 或 float32 精度。")
+    run_started_at = time.monotonic()
     report(f"MOSS 加载模型（{device}, {precision}）")
     model = (
         AutoModelForCausalLM.from_pretrained(
@@ -81,8 +133,21 @@ def run(request: dict) -> dict:
         trust_remote_code=True,
         local_files_only=True,
     )
+    cuda_device = None
+    gpu_name: str | None = None
+    model_vram_gb: float | None = None
+    if device.startswith("cuda"):
+        model_device = next(model.parameters()).device
+        cuda_device = model_device if model_device.type == "cuda" else torch.device(device)
+        gpu_name = torch.cuda.get_device_name(cuda_device)
+        model_vram_gb = torch.cuda.memory_allocated(cuda_device) / (1024**3)
+        torch.cuda.reset_peak_memory_stats(cuda_device)
+        report(f"MOSS 已加载到 {gpu_name}（{precision}，已占显存 {model_vram_gb:.2f} GB）")
+    else:
+        report(f"MOSS 已加载到 CPU（{precision}）")
     rows = []
     transcripts = []
+    total_generated_tokens = 0
     extra = json.loads(settings["asr_moss_generation_params"])
     for index, window in enumerate(request["windows"]):
         report(f"MOSS 识别分块 {index + 1}/{len(request['windows'])}")
@@ -132,28 +197,18 @@ def run(request: dict) -> dict:
             )
         kwargs.update(extra)
 
-        class Streamer:
-            def __init__(self, prompt_length, window_index):
-                self.count = -prompt_length
-                self.window_index = window_index
-
-            def put(self, tokens):
-                self.count += tokens.numel()
-                if self.count > 0 and self.count % 64 == 0:
-                    report(f"MOSS 分块 {self.window_index + 1}：已生成 {self.count} Tokens")
-
-            def end(self):
-                pass
-
         if kwargs["num_beams"] == 1:
-            kwargs["streamer"] = Streamer(prompt_length, index)
+            kwargs["streamer"] = TokenRateStreamer(prompt_length, index)
         autocast = device.startswith("cuda") and dtype != torch.float32
         with torch.inference_mode(), torch.autocast("cuda", dtype=dtype, enabled=autocast):
             outputs = model.generate(**inputs, **kwargs)
         generated = outputs[0][prompt_length:]
-        if generated.numel() >= limit:
+        generated_count = int(generated.numel())
+        total_generated_tokens += generated_count
+        if generated_count >= limit:
             raise ValueError("MOSS 达到输出 Token 上限，结果未保存；请增加上限或缩短分块。")
         transcript = processor.tokenizer.decode(generated, skip_special_tokens=True).strip()
+        del inputs, outputs, generated
         transcripts.append(transcript)
         for row in parse_transcript(transcript, duration):
             row["start"] += window[0] / request["sample_rate"]
@@ -161,7 +216,25 @@ def run(request: dict) -> dict:
             # Model speaker IDs are local to each inference window, never global identities.
             row["speaker"] = f"c{index + 1:04d}:{row['speaker']}"
             rows.append(row)
-    return {"segments": rows, "transcripts": transcripts, "language": request["language"]}
+    peak_vram_gb = (
+        torch.cuda.max_memory_allocated(cuda_device) / (1024**3)
+        if cuda_device is not None
+        else None
+    )
+    return {
+        "segments": rows,
+        "transcripts": transcripts,
+        "language": request["language"],
+        "runtime": {
+            "device": str(cuda_device) if cuda_device is not None else device,
+            "precision": precision,
+            "gpu_name": gpu_name,
+            "model_vram_gb": round(model_vram_gb, 2) if model_vram_gb is not None else None,
+            "peak_vram_gb": round(peak_vram_gb, 2) if peak_vram_gb is not None else None,
+            "generated_tokens": total_generated_tokens,
+            "elapsed_seconds": round(time.monotonic() - run_started_at, 2),
+        },
+    }
 
 
 def main() -> int:

@@ -1,23 +1,21 @@
-English | [中文](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.3/docs/RELEASE.md)
+English | [中文](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.4/docs/RELEASE.md)
 
-# ASMR Dubber 3.0.3
+# ASMR Dubber 3.0.4
 
-The full list of changes is in the [changelog](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.3/CHANGELOG.en.md).
+The full list of changes is in the [changelog](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.4/CHANGELOG.en.md).
 
 ## Highlights
 
-- **Added Cohere Transcribe 2.0 (JA/EN/ZH) speech recognition backend**:
-  - Open-weight 2.15B model (Apache 2.0) running in an isolated Transformers 5 environment without affecting existing ASR or TTS dependencies; installable and removable (including its isolated runtime) from the Models page, downloading pinned SHA-256 weights and a prebuilt pure-Python `transformers` wheel from ModelScope first with automatic upstream fallback.
-  - Built-in 10ms word/character alignment (with upstream CJK UTF-8 byte-fallback kanji splitting fixed) removes the need for an external forced aligner; Japanese tracks automatically pair with 15s ASMR VAD grouping, whisper leveling, nonverbal breath preservation, and per-clip repetition-loop retry.
-- **Chinese subtitle numeric wrapping**: keeps decimals and scientific notation together on one line when they fit.
-- **App icon refresh**: updated app icon, Windows launcher icon, and documentation screenshots.
-- Includes all `3.0.2` improvements (preventing breathy lullaby reference picks and gating full-dub whisper conversion).
+- **MOSS runtime device, VRAM, and token-rate reporting**:
+  - MOSS now reports the actual loaded GPU model and initial VRAM usage (or CPU) right after model loading, appends recent decode throughput (`tok/s`) every 64 generated tokens, and records device, model/peak VRAM, token count, and duration in the persistent application log to make GPU clock throttling, accidental CPU runs, or Task Manager misreads easy to diagnose;
+  - Releases per-chunk intermediate tensors immediately after decoding to avoid overlap between chunks.
+- Includes all `3.0.3` improvements (Cohere Transcribe 2.0 isolated ASR backend, Chinese subtitle numeric wrapping, and refreshed app icon).
 
 ## Download and upgrade
 
-On Windows, download `ASMR-Dubber-windows-portable-v3.0.3.zip`, extract all of it to a short path, and run `ASMR-Dubber.exe`.
+On Windows, download `ASMR-Dubber-windows-portable-v3.0.4.zip`, extract all of it to a short path, and run `ASMR-Dubber.exe`.
 
-From 3.0.0 / 3.0.1 / 3.0.2: close the app and copy the new files over your existing folder; your `.asmr-dubber` directory (projects, settings, models, and IndexTTS2 runtimes) stays intact and does not need re-downloading.
+From 3.0.0 / 3.0.1 / 3.0.2 / 3.0.3: close the app and copy the new files over your existing folder; your `.asmr-dubber` directory (projects, settings, models, and IndexTTS2 runtimes) stays intact and does not need re-downloading.
 
 From 2.x: close the program, back it up, and copy the new files over the existing program folder. Keep `.asmr-dubber`, which contains projects, models and settings. The first launch checks and updates the core clients; installed speech models are not downloaded again.
 

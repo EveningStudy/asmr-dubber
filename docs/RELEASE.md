@@ -1,23 +1,21 @@
-中文 | [English](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.3/docs/en/RELEASE.md)
+中文 | [English](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.4/docs/en/RELEASE.md)
 
-# ASMR Dubber 3.0.3
+# ASMR Dubber 3.0.4
 
-完整的变更列表见[更新日志](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.3/CHANGELOG.md)。
+完整的变更列表见[更新日志](https://github.com/EveningStudy/asmr-dubber/blob/v3.0.4/CHANGELOG.md)。
 
 ## 主要变化
 
-- **新增 Cohere Transcribe 2.0（日/英/中）识别模型**：
-  - 2.15B 开源模型（Apache 2.0），运行在独立的 Transformers 5 隔离环境中，不影响现有识别与配音依赖；可在“模型”页按需下载（优先 ModelScope 固定 SHA-256 快照与预构建 `transformers` wheel，失败自动回退官方源）或连同运行环境一键删除；
-  - 内置 10ms 词/字级时间戳对齐（已修复上游 CJK 字节回退汉字丢字问题），无需额外加载 Qwen3 时间对齐模型；日语自动搭配 ASMR VAD 15 秒分段、轻声提拉、纯吐息段保留与防死循环自动重试。
-- **中文字幕数字不断行**：换行时尽量保持单行放得下的小数与科学计数法完整。
-- **新版图标**：更新应用图标、Windows 启动器图标与配套文档截图。
-- （包含 `3.0.2` 的全部改进：自动参考选句防气声摇篮曲误选、完全配音版耳语转气声原声门限。）
+- **MOSS 识别运行设备、显存与生成速率日志**：
+  - MOSS 加载模型后会直接报告实际生效的 GPU 型号与初始显存占用（或 CPU），每生成 64 个 Token 显示近期解码速率（`tok/s`），并在主应用日志中保留设备、加载/峰值显存与耗时记录，方便排查显卡降频、误用 CPU 或任务管理器显示误差；
+  - 每个分块解码完成后及时释放中间张量，降低分块切换时的显存重叠。
+- （包含 `3.0.3` 的全部改进：Cohere Transcribe 2.0 独立识别后端、中文字幕数字不断行与新版应用图标。）
 
 ## 下载与升级
 
-Windows 下载 `ASMR-Dubber-windows-portable-v3.0.3.zip`，完整解压到一个路径短的文件夹，运行 `ASMR-Dubber.exe`。
+Windows 下载 `ASMR-Dubber-windows-portable-v3.0.4.zip`，完整解压到一个路径短的文件夹，运行 `ASMR-Dubber.exe`。
 
-从 3.0.0 / 3.0.1 / 3.0.2 升级：关闭程序后将新版本文件覆盖到原程序目录即可，`.asmr-dubber` 中的项目、设置与已下载模型/运行库（含 IndexTTS2）均可保留，无需重新下载或重传。
+从 3.0.0 / 3.0.1 / 3.0.2 / 3.0.3 升级：关闭程序后将新版本文件覆盖到原程序目录即可，`.asmr-dubber` 中的项目、设置与已下载模型/运行库（含 IndexTTS2）均可保留，无需重新下载或重传。
 
 从 2.x 升级：先关闭程序并备份，将新版本文件覆盖到原程序目录。保留 `.asmr-dubber` 文件夹，其中包含项目、模型和设置。首次启动会检查并更新基础客户端，已经装好的语音模型不用重新下载。
 

@@ -4,6 +4,11 @@ English | [中文](CHANGELOG.md)
 
 All notable changes to ASMR Dubber are documented in this file.
 
+## [3.0.4] - 2026-12-15
+
+### MOSS Runtime & Decode Throughput Observability
+- **MOSS GPU/VRAM and token-rate reporting** (`moss_worker.py`, `asr_moss_runner.py`, `controls.en.json`): reports the actual loaded GPU model and initial VRAM usage (or CPU) in both task progress and the persistent application log, appends recent decode speed (`tok/s`, excluding prefill) every 64 generated tokens, logs final runtime stats (model/peak VRAM, token count, elapsed time) upon completion for troubleshooting, and releases per-chunk intermediate tensors immediately after decoding.
+
 ## [3.0.3] - 2026-12-07
 
 ### Cohere Transcribe 2.0 ASR Backend, Subtitle Wrapping & App Icon Refresh
