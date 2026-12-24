@@ -8,7 +8,7 @@
 - 从已提交源码打便携包，解压至全新短路径 `D:\AT01\ASMR-Dubber`，直接运行 EXE；使用独立 `.asmr-dubber`，未复用开发目录数据。
 - 修复版重新打包：`D:\AT01\fixed-packages\ASMR-Dubber-Windows-v1.6.2.zip`；再次解压到全新 `D:\AT02\ASMR-Dubber`，EXE 首次启动验证通过。SHA256 见 `final-package-hash.json`。
 - Windows，RTX 5070 Ti Laptop，11.9 GiB 显存；FFmpeg 7.1。测试期间可用磁盘逐渐降至约 3 GB。
-- 素材：`C:\Users\Chris\Downloads\#1.叫来自宅的上门服务JK.wav`，159 秒、48 kHz、立体声。DeepSeek 使用已保存 Key，经设置 JSON 接口写入测试环境；证据不记录 Key。
+- 素材：本地测试音频，159 秒、48 kHz、立体声。DeepSeek 使用已保存 Key，经设置 JSON 接口写入测试环境；证据不记录 Key。
 - 产品操作全部经浏览器或同一 HTTP JSON 接口。外部测试脚本未导入产品内部 Python 函数。模型、识别、翻译、配音、分离均真实运行。
 - 以下证据文件未写绝对路径时，均位于 `D:\AT01\evidence`。完整任务 JSON、截图、FFmpeg 日志及测试脚本保留在那里。
 - 测试阶段先记录问题，结束后逐项编写失败回归、修复、全量测试、独立提交，再重跑受影响流程。
