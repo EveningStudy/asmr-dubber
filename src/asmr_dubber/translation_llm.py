@@ -9,6 +9,7 @@ from typing import Self
 
 import httpx
 
+from . import local_translation
 from .constants import DEFAULT_DEEPSEEK_BASE_URL
 from .errors import TranslationError
 from .languages import SourceLanguage, source_language_label
@@ -20,6 +21,7 @@ from .translation_llm_formats import (
     _request_deepseek_chat,
     _request_gemini_content,
     _request_openai_chat,
+    is_this_computer,
 )
 from .translation_prompts import (
     _deepseek_translation_request,
@@ -56,6 +58,9 @@ class _BaseLLMTranslator:
     max_retries: int
     client: httpx.Client
     _owns_client: bool
+    # Which reply the next request expects: its list name, and the id and source of each
+    # line.  Only the built-in local model is held to it; others are checked afterwards.
+    expected_reply: tuple[str, list[tuple[str, str]]] | None = None
 
     def close(self) -> None:
         if self._owns_client:
@@ -243,7 +248,10 @@ class LLMTranslator(_BaseLLMTranslator):
         extra_body: str = "{}",
         sound_policy: str = "skip",
     ) -> None:
-        if not api_key.strip() and provider != "openai_compatible":
+        if not api_key.strip() and provider not in {
+            "openai_compatible",
+            local_translation.PROVIDER,
+        }:
             raise TranslationError(f"{provider} 缺少 API Key。")
         if not model.strip():
             raise TranslationError("翻译模型 ID 不能为空。")
@@ -257,7 +265,13 @@ class LLMTranslator(_BaseLLMTranslator):
         )
         self.temperature = temperature
         self.top_p = top_p
-        self.max_output_tokens = max_output_tokens
+        # A batch needs about 2,000 tokens; a small model that starts repeating itself
+        # would otherwise run on until its whole context is full.
+        self.max_output_tokens = (
+            min(max_output_tokens, local_translation.MAX_OUTPUT_TOKENS)
+            if provider == local_translation.PROVIDER
+            else max_output_tokens
+        )
         self.max_retries = max_retries
         self.source_language = source_language
         self.extra_body = extra_body
@@ -266,6 +280,17 @@ class LLMTranslator(_BaseLLMTranslator):
             f"{provider} 翻译 API", timeout=timeout_seconds
         )
         self._owns_client = client is None
+        # The built-in model starts with the first request and stops with this translator.
+        self._server = (
+            local_translation.LocalServer(self.model)
+            if provider == local_translation.PROVIDER
+            else None
+        )
+
+    def close(self) -> None:
+        super().close()
+        if self._server is not None:
+            self._server.close()
 
     def _disable_response_format(self) -> None:
         self._use_response_format = False
@@ -311,8 +336,11 @@ class LLMTranslator(_BaseLLMTranslator):
         _raise_for_translation_status(response, self.provider)
 
     def _request(self, messages: list[dict[str, str]], job_id: str) -> tuple[str, bool]:
+        if self._server is not None:
+            self.base_url = self._server.ensure()
+            self.api_key = self._server.api_key
         if self.provider in OPENAI_COMPATIBLE_PROVIDERS:
-            return _request_openai_chat(
+            content, output_limited = _request_openai_chat(
                 self.client,
                 provider=self.provider,
                 base_url=self.base_url,
@@ -327,7 +355,15 @@ class LLMTranslator(_BaseLLMTranslator):
                 raise_for_status=self._raise_for_status,
                 include_response_format=self._use_response_format,
                 on_response_format_unsupported=self._disable_response_format,
+                grammar=(
+                    local_translation.reply_grammar(*self.expected_reply)
+                    if self._server is not None and self.expected_reply is not None
+                    else ""
+                ),
             )
+            if self._server is not None and self.expected_reply is not None:
+                content = local_translation.without_source(self.expected_reply[0], content)
+            return content, output_limited
         if self.provider == "anthropic":
             return _request_anthropic_messages(
                 self.client,
@@ -366,6 +402,7 @@ class LLMTranslator(_BaseLLMTranslator):
         job_id: str,
     ) -> dict[str, TranslationEntry]:
         expected_ids = [sentence.id for sentence in chunk.sentences]
+        self.expected_reply = ("translations", [(s.id, s.source_text) for s in chunk.sentences])
         last_error: Exception | None = None
         for attempt in range(1, self.max_retries + 1):
             try:
@@ -384,6 +421,14 @@ class LLMTranslator(_BaseLLMTranslator):
                 raise
             except TranslationError as exc:
                 last_error = exc
+            except httpx.ConnectError as exc:
+                last_error = exc
+                if is_this_computer(self.base_url):
+                    # Nothing is listening; asking again or splitting the batch cannot help.
+                    raise _NonRetryableTranslationError(
+                        f"连不上本机的翻译服务 {self.base_url}。请先启动它，再重新开始。",
+                        fatal=True,
+                    ) from exc
             except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
                 last_error = exc
             if attempt < self.max_retries:

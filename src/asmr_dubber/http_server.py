@@ -10,13 +10,16 @@ import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
-from urllib.parse import unquote, urlsplit
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 from pydantic import ValidationError
 
 from .api import API
 from .app_logging import redact_sensitive
 from .services.application import Application
+
+PROGRAM_ROOT = quote(str(Path(__file__).absolute().parents[2]), safe="")
 
 # Scripts, media and connections stay same-origin; no inline script is allowed.
 # Styles keep 'unsafe-inline' because index.html and the renderers use style="..."
@@ -227,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
         data = resource.read_bytes()
         if name == "index.html":
             data = data.replace(b"__SESSION_TOKEN__", self.server.token.encode())
+            # Tells the launcher which program folder answers on this port.
+            data = data.replace(b"__PROGRAM_ROOT__", PROGRAM_ROOT.encode())
         mime_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
         if mime_type.startswith("text/") or mime_type in {
             "application/javascript",

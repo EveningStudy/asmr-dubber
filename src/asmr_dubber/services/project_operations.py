@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from .. import pipeline
 from ..errors import ProjectError
@@ -12,7 +12,8 @@ from ..models import ProjectSettings, save_project, settings_for_source_language
 from ..subtitles import SubtitleLanguage
 from ..task_control import CancellationSignal
 from ..user_settings import UserSettings, load_user_settings, resolve_api_key
-from .project_records import ProjectView, apply_table, view
+from .dub_restore import restore_dubs
+from .project_records import ProjectView, apply_table, unlock_sentences, view
 
 _ASR_AFFECTING_SETTINGS = frozenset(
     name
@@ -59,9 +60,10 @@ def create_project(
     )
 
 
-def save_table(project_path: str, table: Any) -> ProjectView:
+def save_table(project_path: str, table: Any, dubs: Any = ()) -> ProjectView:
     project, directory = pipeline.reload_project(project_path)
     changed = apply_table(project, table)
+    restore_dubs(project, directory, dubs)
     save_project(project, directory)
     pipeline.export_transcript(project, directory)
     message = "句子表格已保存。" if changed else "句子表格没有变化，已确认磁盘版本。"
@@ -89,6 +91,7 @@ def import_transcript_data(
         pasted_text=str(pasted_text or ""),
         plain_timing=str(plain_timing or "estimate"),
         script_language=script_language,
+        script_kind=cast(Literal["source", "zh"], script_kind),
         progress=progress,
         cancel_event=cancel_event,
     )
@@ -136,6 +139,7 @@ def analyze(
     project, directory = pipeline.reload_project(project_path)
     if project.sentences:
         apply_table(project, table)
+        unlock_sentences(project)
     pipeline.analyze_project(
         project,
         directory,
@@ -292,13 +296,13 @@ def generate_dub_candidates(
     progress: Any | None = None,
     cancel_event: CancellationSignal | None = None,
 ) -> ProjectView:
-    """Make several takes of one line so the user can pick the best by ear (F1).
+    """Make ``count`` more takes of one line so the user can pick the best by ear (F1).
 
-    Each take uses its own ``tts_attempt`` (seed) and therefore its own file; the
-    current take, if valid, is kept as one of the candidates.  The last take
-    generated becomes the active one until the user chooses.
+    Each take uses its own ``tts_attempt`` (seed) and therefore its own file.  The
+    current take, if valid, stays in use until the user chooses another one.
     """
     from ..tts import tts_cache_key
+    from ..tts_daemon import tts_daemon_session
 
     project, directory = pipeline.reload_project(project_path)
     apply_table(project, table)
@@ -320,30 +324,30 @@ def generate_dub_candidates(
 
     if sentence.tts_file and sentence.tts_cache_key == tts_cache_key(project, sentence):
         remember()
-    for _ in range(max(1, count - len(candidates))):
-        sentence.tts_attempt = (
-            max(
-                [
-                    sentence.tts_attempt,
-                    *(c["attempt"] for c in candidates),
-                    *(c["attempt"] for c in sentence.tts_candidates),
-                ]
-            )
-            + 1
-        )
-        sentence.tts_warning = None
-        pipeline.synthesize_project(
-            project,
-            directory,
-            force=True,
-            sentence_ids=[sentence.id],
-            progress=progress,
-            cancel_event=cancel_event,
-        )
-        if sentence.tts_file:
-            remember()
-    sentence.tts_candidates = candidates
-    save_project(project, directory)
+    in_use = candidates[0]["attempt"] if candidates else None
+    earlier = list(sentence.tts_candidates)
+    try:
+        with tts_daemon_session():
+            for _ in range(max(1, count)):
+                taken = [c["attempt"] for c in (*candidates, *earlier)]
+                sentence.tts_attempt = max([sentence.tts_attempt, *taken]) + 1
+                sentence.tts_warning = None
+                pipeline.synthesize_project(
+                    project,
+                    directory,
+                    force=True,
+                    sentence_ids=[sentence.id],
+                    progress=progress,
+                    cancel_event=cancel_event,
+                )
+                if sentence.tts_file:
+                    remember()
+    finally:
+        # Also after a stop: finished takes stay on offer and the dub in use stays in use.
+        sentence.tts_candidates = candidates
+        if in_use is not None:
+            choose_dub_candidate(project, directory, sentence.id, in_use)
+        save_project(project, directory)
     return view(project, directory, f"已为 {sentence.id} 生成 {len(candidates)} 个候选配音。")
 
 
@@ -374,10 +378,11 @@ def mix(
     table: Any,
     progress: Any | None = None,
     cancel_event: CancellationSignal | None = None,
+    allow_missing: bool = False,
 ) -> ProjectView:
     project, directory = pipeline.reload_project(project_path)
     apply_table(project, table)
-    pipeline.mix_project(project, directory, progress=progress, cancel_event=cancel_event)
+    pipeline.mix_project(project, directory, progress, cancel_event, allow_missing=allow_missing)
     # Render the state that was actually persisted by the pipeline.  This also
     # makes an immediate result identical to reopening the same project.
     project, directory = pipeline.reload_project(project_path)

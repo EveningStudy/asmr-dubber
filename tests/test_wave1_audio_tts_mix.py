@@ -626,9 +626,70 @@ def test_dub_qc_logs_warning_and_discovers_faster_whisper(
     wav = tmp_path / "dub.wav"
     sf.write(wav, _tone(0.5, 16_000), 16_000)
     monkeypatch.setattr(dub_qc, "cached_model_path", lambda _id: None)
+    dub_qc._warn_no_model.cache_clear()
     with caplog.at_level("WARNING"):
         assert dub_qc.transcribe_dub_clip(wav, "zh", ProjectSettings()) is None
     assert "跳过配音回听检查" in caplog.text
+
+
+def test_dub_qc_stops_the_dubbing_model_when_memory_runs_out(monkeypatch) -> None:
+    from asmr_dubber import tts_daemon
+    from asmr_dubber.asr import recognition_session
+
+    loads: list[str] = []
+    resident = [True]
+
+    def load():
+        loads.append("load")
+        if resident[0]:
+            raise OSError("页面文件太小，无法完成操作。 (os error 1455)")
+        return "model"
+
+    monkeypatch.setattr(dub_qc, "can_allocate", lambda _gb: True)
+    monkeypatch.setattr(tts_daemon, "evict_tts_daemons", lambda: resident.__setitem__(0, False))
+    with tts_daemon.tts_daemon_session(), recognition_session():
+        assert dub_qc._check_model("m", load) == "model"
+        assert dub_qc._check_model("m", load) == "model"
+    assert loads == ["load", "load"]
+
+    # Without a dubbing model to stop, one failure is enough for the whole pass.
+    loads.clear()
+    resident[0] = True
+    with recognition_session():
+        for _line in range(3):
+            with pytest.raises(dub_qc._CheckModelUnavailable):
+                dub_qc._check_model("m", load)
+    assert loads == ["load"]
+
+    # Too little memory: loading is not even tried, because it could end the program.
+    loads.clear()
+    resident[0] = True
+    monkeypatch.setattr(dub_qc, "can_allocate", lambda _gb: not resident[0])
+    with tts_daemon.tts_daemon_session(), recognition_session():
+        assert dub_qc._check_model("m", load) == "model"
+    assert loads == ["load"]
+    monkeypatch.setattr(dub_qc, "can_allocate", lambda _gb: False)
+    with recognition_session(), pytest.raises(dub_qc._CheckModelUnavailable):
+        dub_qc._check_model("m", load)
+    assert loads == ["load"]
+
+
+def test_a_check_that_heard_nothing_is_reported(monkeypatch) -> None:
+    project = DubProject(
+        source=_audio_info(Path("a.wav"), 16_000, 1.0, 1),
+        settings=ProjectSettings(tts_asr_quality_check=True),
+        sentences=[],
+    )
+
+    def takes(cer):
+        take = tts._InspectedTake(0, "a.wav", 1.0, "k", None, None, False, cer)
+        return {f"s{i}": [take] for i in range(3)}
+
+    monkeypatch.setattr(dub_qc, "dub_check_ready", lambda: True)
+    assert tts._nothing_was_heard(project, takes(None))
+    assert not tts._nothing_was_heard(project, takes(0.0))
+    monkeypatch.setattr(dub_qc, "dub_check_ready", lambda: False)
+    assert not tts._nothing_was_heard(project, takes(None))
 
 
 def test_voice_reference_speaker_and_mode_fixes(

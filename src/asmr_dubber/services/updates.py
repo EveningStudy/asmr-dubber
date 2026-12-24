@@ -57,9 +57,10 @@ def check(force=False):
         return _cached[1]
     root = installable_root()
     if root is not None:
-        for retired in root.glob("ASMR-Dubber.exe.old*"):
-            with contextlib.suppress(OSError):
-                retired.unlink(missing_ok=True)
+        for pattern in ("ASMR-Dubber.exe.old*", "launcher/windows/webview2/*.old*"):
+            for retired in root.glob(pattern):
+                with contextlib.suppress(OSError):
+                    retired.unlink(missing_ok=True)
     result = {
         "current": __version__,
         "latest": None,
@@ -149,7 +150,7 @@ def install(request, report, token):
     finally:
         shutil.rmtree(workspace, ignore_errors=True)
     return {
-        "message": "已更新到 {version}。请关闭启动窗口，再重新运行 ASMR-Dubber.exe。".replace(
+        "message": "已更新到 {version}。请退出程序，再重新运行 ASMR-Dubber.exe。".replace(
             "{version}", release["latest"]
         ),
         "version": release["latest"],

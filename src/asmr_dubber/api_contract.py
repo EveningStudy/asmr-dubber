@@ -24,17 +24,27 @@ class ProjectRequest(Request):
 class TableRequest(ProjectRequest):
     revision: int = Field(ge=0)
     rows: list[list[Any]]
+    # Dubs an undone edit had dropped, as the page remembers them.
+    dubs: list[dict[str, Any]] = []
 
 
 class SentenceRequest(ProjectRequest):
     revision: int = Field(ge=0)
     row: list[Any] = Field(min_length=10, max_length=11)
+    dubs: list[dict[str, Any]] = []
 
 
 class WaveformRequest(ProjectRequest):
     start: float = Field(ge=0)
     end: float = Field(gt=0)
     bins: int = Field(default=160, ge=16, le=512)
+    # Raw sample peaks, comparable between ranges, instead of peaks scaled to the loudest one.
+    absolute: bool = False
+
+
+class TimelineRequest(ProjectRequest):
+    start: float = Field(default=0, ge=0)
+    end: float = Field(default=0, ge=0)
 
 
 class TaskPollRequest(Request):
@@ -69,6 +79,7 @@ class TaskID(Request):
 class TaskRequest(Request):
     kind: Literal[
         "create",
+        "auto",
         "analyze",
         "translate",
         "synthesize",
@@ -99,6 +110,8 @@ class TaskRequest(Request):
     source: str | None = None
     source_language: Literal["ja", "en", "zh"] = "ja"
     target_language: Literal["zh", "en"] | None = None
+    # auto: the last step to run; finished steps are skipped.
+    until: Literal["analyze", "translate", "export"] = "export"
     force: bool = False
     overwrite_edited: bool = False
     compress: bool = False
@@ -114,6 +127,7 @@ class TaskRequest(Request):
     voice: str = ""
     model: str = ""
     plan: str = ""
+    plans: list[str] = Field(default_factory=list)
     backend: str = ""
     action: str = ""
     service: Literal["asr", "translation", "tts"] = "translation"
@@ -122,6 +136,7 @@ class TaskRequest(Request):
     candidates: int = Field(default=0, ge=0, le=4)
     instruction: str = ""
     include_edited: bool = False
+    allow_missing: bool = False
 
     @model_validator(mode="after")
     def required_fields(self):
@@ -130,6 +145,7 @@ class TaskRequest(Request):
         if self.kind == "create" and not self.source:
             raise ValueError("source is required")
         project_actions = {
+            "auto",
             "analyze",
             "translate",
             "synthesize",
@@ -239,6 +255,10 @@ class PlanRequest(Request):
     )
     subtitle_language: Literal["bilingual", "source", "zh"] | None = None
     editing: str = ""
+
+
+class PreflightRequest(Request):
+    plans: list[str] = Field(default_factory=list)
 
 
 class OrderRequest(Request):

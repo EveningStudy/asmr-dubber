@@ -1,10 +1,10 @@
 中文 | [English](en/PARAMETERS.md)
 
-[文档索引](INDEX.md) · [配置讲解](CONFIGURATION.md)
+[← 回到 README](../README.md) · [设置在哪里改](USER_GUIDE.md#设置在哪里改)
 
 # 完整参数参考
 
-按当前 `services/parameters.py` 清单生成，**252 个字段全部列出**。这是 schema 默认值，不是已保存值。后端/语言可能带入不同模型、Prompt、设备或音色；操作讲解见对应功能章节。
+按当前 `services/parameters.py` 清单生成，**259 个字段全部列出**。这是 schema 默认值，不是已保存值。后端/语言可能带入不同模型、Prompt、设备或音色；操作讲解见对应功能章节。
 
 项目字段出现在项目/新默认中；全局字段作用于全局/新项目/新队列。Always 表示无静态显示条件，高级分组仍需展开。选项可能随后端变化；校验还包括跨字段依赖、语言能力与 JSON 合同。
 
@@ -40,7 +40,7 @@
 
 | 键 / 界面名称 | 类型 / 范围归属 | 默认值 | 范围 / 可选值 | 显示条件 |
 |---|---|---|---|---|
-| `asr_backend`<br>识别模型 | string<br>project | `anime_whisper` | anime_whisper, parakeet_nemo, moss_transcribe_diarize, kotoba_whisper, faster_whisper, cohere_transcribe_2, qwen3_asr, generic_asr_api | Always |
+| `asr_backend`<br>识别模型 | string<br>project | `anime_whisper` | parakeet_nemo, cohere_transcribe_2, moss_transcribe_diarize, anime_whisper, kotoba_whisper, faster_whisper, qwen3_asr, generic_asr_api | Always |
 | `asr_model`<br>版本 | string<br>project | `litagin/anime-whisper` | 随所选后端 | Always |
 | `asr_batch_size`<br>批量大小 | integer<br>project | `1` | ≥1; ≤32 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
 | `asr_device`<br>运行在 | string<br>project | `cuda` | cuda, cpu | Always |
@@ -94,42 +94,42 @@
 | `asr_review_text_priority_model`<br>文字优先 | string<br>project | `parakeet_nemo&#124;grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo` | — | asr_review_enabled in [true] |
 | `asr_review_timestamp_priority_model`<br>时间优先 | string<br>project | `qwen_forced_aligner&#124;Qwen/Qwen3-ForcedAligner-0.6B` | — | asr_review_enabled in [true] |
 | `asr_review_background`<br>背景说明 | string<br>project | 空 | — | asr_review_enabled in [true] |
-| `asr_review_prompt`<br>复核 Prompt | string<br>project | 内置模板，见 [Prompt](PROMPTS.md) | — | asr_review_enabled in [true] |
+| `asr_review_prompt`<br>复核 Prompt | string<br>project | 内置模板，见[内置提示词](ARCHITECTURE.md#内置提示词) | — | asr_review_enabled in [true] |
 | `asr_review_max_drift_seconds`<br>最大时间偏差 | number<br>project | `1.5` | ≥0.1; ≤10.0 | asr_review_enabled in [true] |
 | `pause_split_seconds`<br>停顿多久算一句结束 | number<br>project | `0.55` | ≥0.1; ≤5.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
 | `max_sentence_seconds`<br>单句最长 | number<br>project | `15.0` | ≥2.0; ≤60.0 | asr_backend in ["parakeet_nemo","kotoba_whisper","faster_whisper","generic_asr_api","qwen3_asr","anime_whisper","cohere_transcribe_2"] |
-| `default_source_language`<br>音频里说的是 | string<br>global | `ja` | ja, en, zh | Always |
+| `default_source_language`<br>原声语言 | string<br>global | `ja` | ja, en, zh | Always |
 
 ## 翻译
 
 | 键 / 界面名称 | 类型 / 范围归属 | 默认值 | 范围 / 可选值 | 显示条件 |
 |---|---|---|---|---|
-| `translation_provider`<br>翻译服务 | string<br>project | `deepseek` | deepseek, bailian, doubao, openai, anthropic, gemini, openai_compatible, sensenova, deepl, google_translate, microsoft_translate | Always |
-| `translation_model`<br>模型 | string<br>project | `deepseek-v4-flash` | 随所选后端 | Always |
-| `translation_base_url`<br>接口地址 | string<br>project | 空 | — | Always |
-| `translation_prompt`<br>翻译 Prompt | string<br>project | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_temperature`<br>Temperature | number<br>project | `0.1` | ≥0.0; ≤2.0 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_top_p`<br>Top P | number<br>project | `1.0` | ≤1.0; >0.0 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_max_output_tokens`<br>单次最多输出 | integer<br>project | `16384` | ≥1024; ≤131072 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_send_context`<br>带上前后文 | boolean<br>project | `true` | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_context_sentences`<br>前后各带 | integer<br>project | `24` | ≥0; ≤200 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_memory_sentences`<br>记住前面已翻译的 | integer<br>project | `50` | ≥0; ≤500 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
+| `translation_provider`<br>翻译服务 | string<br>project | `deepseek` | deepseek, local_llm, bailian, doubao, openai, anthropic, gemini, openai_compatible, sensenova, deepl, google_translate, microsoft_translate | Always |
+| `translation_model`<br>模型 | string<br>project | `deepseek-flash` | 随所选后端 | Always |
+| `translation_base_url`<br>接口地址 | string<br>project | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","deepl","google_translate","microsoft_translate"] |
+| `translation_prompt`<br>翻译 Prompt | string<br>project | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_temperature`<br>Temperature | number<br>project | `0.1` | ≥0.0; ≤2.0 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_top_p`<br>Top P | number<br>project | `1.0` | ≤1.0; >0.0 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_max_output_tokens`<br>单次最多输出 | integer<br>project | `16384` | ≥1024; ≤131072 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_send_context`<br>带上前后文 | boolean<br>project | `true` | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_context_sentences`<br>前后各带 | integer<br>project | `24` | ≥0; ≤200 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_memory_sentences`<br>记住前面已翻译的 | integer<br>project | `50` | ≥0; ≤500 | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
 | `translation_deepl_formality`<br>正式程度 | string<br>project | `default` | — | translation_provider in ["deepl"] |
 | `translation_microsoft_region`<br>区域 | string<br>project | 空 | — | translation_provider in ["microsoft_translate"] |
-| `translation_extra_body`<br>附加请求参数 | string<br>project | `{}` | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_sound_policy`<br>拟声词和无实义声音 | string<br>project | `skip` | skip, romaji, keep_source | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_length_budget`<br>按原句时长给译文定字数上限 | boolean<br>project | `true` | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
+| `translation_extra_body`<br>附加请求参数 | string<br>project | `{}` | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_sound_policy`<br>拟声词和无实义声音 | string<br>project | `skip` | skip, romaji, keep_source | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_length_budget`<br>按原句时长给译文定字数上限 | boolean<br>project | `true` | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
 | `translation_chars_per_second`<br>按每秒多少字估算 | number<br>project | `4.5` | ≥2.0; ≤12.0 | translation_length_budget in [true] |
-| `translation_prompt_ja`<br>translation_prompt_ja | string<br>global | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_prompt_en`<br>translation_prompt_en | string<br>global | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
-| `translation_prompt_zh`<br>translation_prompt_zh | string<br>global | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova"] |
+| `translation_prompt_ja`<br>translation_prompt_ja | string<br>global | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_prompt_en`<br>translation_prompt_en | string<br>global | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
+| `translation_prompt_zh`<br>translation_prompt_zh | string<br>global | 空 | — | translation_provider in ["deepseek","bailian","doubao","openai","anthropic","gemini","openai_compatible","sensenova","local_llm"] |
 
 ## 配音
 
 | 键 / 界面名称 | 类型 / 范围归属 | 默认值 | 范围 / 可选值 | 显示条件 |
 |---|---|---|---|---|
 | `reference_audio_mode`<br>参考音频质量 | string<br>project | `legacy` | legacy, fullband, fullband_vocals | Always |
-| `tts_target_language`<br>配音成 | string<br>project | `zh` | zh, en | Always |
+| `tts_target_language`<br>配音语言 | string<br>project | `zh` | zh, en | Always |
 | `tts_backend`<br>配音模型 | string<br>project | `indextts2` | indextts2, indextts2_5, edge_tts, indextts2_api, gpt_sovits, cosyvoice, mimo_tts, minimax, fish_speech, generic_tts_api | Always |
 | `tts_model`<br>模型 | string<br>project | `IndexTTS2` | 随所选后端 | Always |
 | `tts_device`<br>运行在 | string<br>project | `cuda` | cuda, cpu | tts_backend in ["indextts2","indextts2_5"] |
@@ -143,7 +143,7 @@
 | `tts_request_concurrency`<br>同时请求 | integer<br>project | `2` | ≥1; ≤8 | tts_backend in ["indextts2_api","gpt_sovits","cosyvoice","mimo_tts","minimax","fish_speech"] |
 | `tts_model_path`<br>模型权重目录 | string<br>project | `<program>\.asmr-dubber\runtimes\index-tts\checkpoints` | — | tts_backend in ["indextts2"] |
 | `tts_config_path`<br>配置文件 | string<br>project | `<program>\.asmr-dubber\runtimes\index-tts\checkpoints\config.yaml` | — | tts_backend in ["indextts2"] |
-| `tts_executable`<br>tts_executable | string<br>project | 空 | — | tts_backend in ["indextts2","indextts2_5"] |
+| `tts_executable`<br>Python 程序 | string<br>project | 空 | — | tts_backend in ["indextts2","indextts2_5"] |
 | `tts_speed`<br>语速 | number<br>project | `1.0` | ≥0.25; ≤4.0 | Always |
 | `tts_voice`<br>音色 | string<br>project | 空 | 随所选后端 | tts_backend in ["edge_tts","mimo_tts","minimax","fish_speech","generic_tts_api"] |
 | `tts_volume`<br>音量 | number<br>project | `1.0` | ≥0.1; ≤10.0 | tts_backend in ["edge_tts","minimax"] |
@@ -153,7 +153,7 @@
 | `tts_temperature`<br>Temperature | number<br>project | `0.8` | ≥0.0; ≤2.0 | Always |
 | `tts_top_p`<br>Top P | number<br>project | `0.9` | ≤1.0; >0.0 | Always |
 | `tts_index_use_fp16`<br>FP16 | boolean<br>project | `true` | — | tts_backend in ["indextts2","indextts2_api","indextts2_5"] |
-| `tts_index_emo_alpha`<br>情绪强度 | number<br>project | `0.5` | ≥0.0; ≤1.0 | tts_backend in ["indextts2","indextts2_api","indextts2_5"] |
+| `tts_index_emo_alpha`<br>情绪强度 | number<br>project | `0.45` | ≥0.0; ≤1.0 | tts_backend in ["indextts2","indextts2_api","indextts2_5"] |
 | `tts_index_speaker_source`<br>音色来自 | string<br>project | `project_reference` | project_reference, sentence_reference, external | tts_backend in ["indextts2","indextts2_api","indextts2_5"] |
 | `tts_index_emotion_source`<br>情绪来自 | string<br>project | `sentence_reference` | sentence_reference, project_reference, speaker_reference, external, text, vector | tts_backend in ["indextts2","indextts2_api","indextts2_5"] |
 | `tts_index_external_emotion_audio`<br>情绪参考音频 | string<br>project | 空 | — | tts_backend in ["indextts2","indextts2_api","indextts2_5"] AND tts_index_emotion_source in ["external"] |
@@ -188,7 +188,7 @@
 | `tts_spoken_normalization`<br>配音前把数字和百分比转成中文读法 | boolean<br>project | `true` | — | tts_target_language in ["zh"] |
 | `tts_pronunciation_glossary`<br>读音词典 | string<br>project | 空 | — | Always |
 | `tts_quality_check`<br>自动检查配音，坏的换种子重做 | boolean<br>project | `true` | — | Always |
-| `tts_asr_quality_check`<br>用语音识别复听检查配音读音 | boolean<br>project | `false` | — | Always |
+| `tts_asr_quality_check`<br>用语音识别复听检查配音读音 | boolean<br>project | `true` | — | Always |
 | `tts_fit_source_duration`<br>配音生成时直接贴合原句时长 | boolean<br>project | `true` | — | tts_backend in ["indextts2","indextts2_5"] |
 | `tts_dual_voice_anchor`<br>耳语句自动切换气声参考锚点 | boolean<br>project | `true` | — | tts_backend in ["indextts2","indextts2_5"] |
 | `tts_clone_mode`<br>模仿方式 | string<br>project | `stable_reference` | stable_reference, reference_only | Always |
@@ -207,7 +207,7 @@
 | `separation_keep_original`<br>回填哪些 | string<br>project | `none` | none, unvoiced, manual | separation_mix_mode in ["replace"] |
 | `separation_keep_ids`<br>句子编号 | string<br>project | 空 | — | separation_mix_mode in ["replace"] |
 | `separation_keep_padding_ms`<br>前后多留 | number<br>project | `40.0` | ≥0; ≤500 | separation_mix_mode in ["replace"] |
-| `spatial_rtf_enabled`<br>空间跟随 | boolean<br>project | `false` | — | Always |
+| `spatial_rtf_enabled`<br>空间跟随 | boolean<br>project | `true` | — | Always |
 | `spatial_rtf_strength`<br>强度 | number<br>project | `1.0` | ≥0; ≤1 | spatial_rtf_enabled in [true] |
 | `spatial_rtf_level_strength`<br>远近变化强度 | number<br>project | `0.7` | ≥0; ≤1 | spatial_rtf_enabled in [true] |
 | `spatial_rtf_color_strength`<br>音色染色强度 | number<br>project | `0.35` | ≥0; ≤1 | spatial_rtf_enabled in [true] |
@@ -217,15 +217,15 @@
 | `spatial_rtf_vocal_weighting`<br>空间线索只参考人声（需开启人声分离） | boolean<br>project | `true` | — | spatial_rtf_enabled in [true] |
 | `chinese_dubbing_offset_ms`<br>整体偏移 | integer<br>project | `500` | ≥-30000; ≤30000 | Always |
 | `chinese_max_auto_speed`<br>最多加速到 | number<br>project | `1.4` | ≥1.0; ≤4.0 | Always |
-| `chinese_dubbing_timing_mode`<br>配音比原句长时 | string<br>project | `fit_window` | fit_window, sequential, fit_then_shift | Always |
+| `chinese_dubbing_timing_mode`<br>配音比原句长时 | string<br>project | `fit_then_shift` | fit_window, sequential, fit_then_shift | Always |
 | `chinese_gain_db`<br>处理后整体微调 | number<br>project | `0.0` | ≥-40.0; ≤20.0 | Always |
 | `normalize_chinese_loudness`<br>音量处理方式 | boolean<br>project | `true` | — | Always |
 | `match_source_loudness`<br>跟随对应原声 | boolean<br>project | `true` | — | Always |
-| `chinese_relative_loudness_db`<br>相对原声 | number<br>project | `-8.0` | ≥-24.0; ≤24.0 | Always |
+| `chinese_relative_loudness_db`<br>相对原声 | number<br>project | `-4.0` | ≥-24.0; ≤24.0 | Always |
 | `chinese_min_active_rms_dbfs`<br>最安静不低于 | number<br>project | `-42.0` | ≥-60.0; ≤-20.0 | Always |
 | `chinese_target_active_rms_dbfs`<br>最响不超过 / 统一到 | number<br>project | `-30.0` | ≥-50.0; ≤-16.0 | Always |
 | `chinese_max_loudness_boost_db`<br>每句最多提升 | number<br>project | `12.0` | ≥0.0; ≤30.0 | Always |
-| `chinese_line_peak_dbfs`<br>单句峰值上限 | number<br>project | `-9.0` | ≥-20.0; ≤-1.0 | Always |
+| `chinese_line_peak_dbfs`<br>单句峰值上限 | number<br>project | `-6.0` | ≥-20.0; ≤-1.0 | Always |
 | `chinese_stem_peak_dbfs`<br>配音轨峰值上限 | number<br>project | `-3.0` | ≥-12.0; ≤-0.1 | Always |
 | `chinese_fade_ms`<br>句首句尾淡入淡出 | number<br>project | `8.0` | ≥0.0; ≤100.0 | Always |
 | `replacement_chinese_gain_db`<br>完全配音版额外增益 | number<br>project | `0.0` | ≥-40.0; ≤20.0 | separation_mix_mode in ["replace"] |
@@ -242,6 +242,7 @@
 | `replacement_dubbing_offset_ms`<br>完全配音版的配音偏移（毫秒） | integer<br>project | `0` | ≥-30000; ≤30000 | separation_mix_mode in ["replace"] |
 | `replacement_max_auto_speed`<br>完全配音版的最大自动加速 | number<br>project | `1.25` | ≥1.0; ≤4.0 | separation_mix_mode in ["replace"] |
 | `replacement_timing_mode`<br>完全配音版：配音比原句长时 | string<br>project | `fit_then_shift` | fit_then_shift, fit_window, sequential | separation_mix_mode in ["replace"] |
+| `replacement_shorten_long_lines`<br>配音太长时先缩短译文，再重配 | boolean<br>project | `true` | — | separation_mix_mode in ["replace"] |
 | `replacement_voice_match_strength`<br>配音音色贴合原声的强度 | number<br>project | `0.85` | ≥0.0; ≤1.0 | separation_mix_mode in ["replace"] |
 | `replacement_bandwidth_extension`<br>补全配音缺少的高频（气声、齿音） | boolean<br>project | `true` | — | separation_mix_mode in ["replace"] |
 | `replacement_noise_fill`<br>替换处补回原录音的底噪 | boolean<br>project | `true` | — | separation_mix_mode in ["replace"] |
@@ -252,6 +253,8 @@
 | `mix_peak_protection`<br>成品峰值保护 | boolean<br>project | `true` | — | Always |
 | `mix_peak_limit_dbfs`<br>峰值上限 | number<br>project | `-1.0` | ≥-6.0; ≤-0.1 | Always |
 | `mix_output_mode`<br>保存哪些音频 | string<br>project | `both` | both, mixed, stem | Always |
+| `export_audio`<br>导出内容 | boolean<br>project | `true` | — | Always |
+| `export_subtitles`<br>字幕 | string<br>project | `bilingual` | bilingual, zh, source, none | Always |
 
 ## 字幕
 
@@ -266,11 +269,15 @@
 
 | 键 / 界面名称 | 类型 / 范围归属 | 默认值 | 范围 / 可选值 | 显示条件 |
 |---|---|---|---|---|
-| `projects_root`<br>项目保存位置 | string<br>global | 空 | — | Always |
+| `projects_root`<br>作品文件夹 | string<br>global | 空 | — | Always |
 | `huggingface_endpoint`<br>Hugging Face 端点 | string<br>global | 空 | — | Always |
 | `pypi_index_url`<br>Python 软件源 | string<br>global | 空 | — | Always |
 | `ui_language`<br>界面语言 | string<br>global | `zh` | ^(zh&#124;en)$; zh, en | Always |
-| `open_browser`<br>启动时自动打开浏览器 | boolean<br>global | `true` | — | Always |
+| `ui_mode`<br>界面显示在 | string<br>global | `window` | ^(window&#124;browser)$; window, browser | Always |
+| `ui_theme`<br>主题 | string<br>global | `system` | ^(system&#124;light&#124;dark)$; system, light, dark | Always |
+| `ui_notifications`<br>完成时通知 | boolean<br>global | `true` | — | Always |
+| `default_stop_after`<br>停在 | string<br>global | `translate` | ^(analyze&#124;translate&#124;export)$; analyze, translate, export | Always |
+| `open_browser`<br>启动时自动打开浏览器 | boolean<br>global | `true` | — | ui_mode in ["browser"] |
 | `download_source`<br>下载来源 | string<br>global | `modelscope` | ^(modelscope&#124;original)$; modelscope, original | Always |
 | `onboarding_completed`<br>onboarding_completed | boolean<br>global | `false` | — | Always |
 | `asr_upgrade_prompt_dismissed`<br>asr_upgrade_prompt_dismissed | boolean<br>global | `false` | — | Always |

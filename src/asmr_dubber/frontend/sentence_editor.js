@@ -1,86 +1,81 @@
-import { $, $$, state, esc, t, time, field, guard, projectBusy, registerAudioStopper, stopAllAudio } from './session.js';
-import { dubCell, originalCell, flagsCell } from './project_review.js';
-import { refreshWaveform, initializeWaveform, clearWaveformCache } from './waveform_bar.js';
+import { $, state, esc, t, icon, clock, guard, projectBusy } from './session.js';
+import { isSilent, statusCell, textOf } from './project_review.js';
+import { isPlaying, pause, playSentence, seek } from './player.js';
 
-const ROW_HEIGHT = 48;
+const ROW_HEIGHT = 40;
 const OVERSCAN = 12;
 const MAX_HISTORY = 80;
+// A change to any of these makes the existing dub wrong.
+const MATERIAL = ['source_text', 'zh_text', 'start_seconds', 'end_seconds', 'speaker_id'];
 
 let undoStack = [];
 let redoStack = [];
-let sliceEndAt = null;
 let hooks = null;
-let rowHeights = new Map();
+const rowHeights = new Map();
 let lastWindowKey = '';
 let pendingRenderAfterBlur = false;
-let detailsOpen = false;
+
+const find = (id) => state.project?.sentences.find((s) => s.id === id);
+const rowOf = (id) => $(`#rows tr[data-sentence="${CSS.escape(id)}"]`);
+const editing = () => document.activeElement?.closest?.('#rows [contenteditable="true"]');
 
 export function resetEditorHistory() {
   undoStack = [];
   redoStack = [];
-  sliceEndAt = null;
   rowHeights.clear();
   lastWindowKey = '';
   pendingRenderAfterBlur = false;
-  detailsOpen = false;
-  clearWaveformCache();
 }
 
-export function recordFieldUndo(id, changesBefore, changesAfter) {
-  undoStack.push({ kind: 'fields', id, before: changesBefore, after: changesAfter });
+function remember(entry) {
+  undoStack.push(entry);
   if (undoStack.length > MAX_HISTORY) undoStack.shift();
   redoStack = [];
   syncUndoButtons();
 }
 
-export function recordListUndo(beforeList, afterList, beforeSelected, afterSelected) {
-  undoStack.push({
-    kind: 'list',
-    before: structuredClone(beforeList),
-    after: structuredClone(afterList),
-    beforeSelected,
-    afterSelected,
-  });
-  if (undoStack.length > MAX_HISTORY) undoStack.shift();
-  redoStack = [];
-  syncUndoButtons();
+export function recordFieldUndo(id, before, after, dub = null) {
+  remember({ kind: 'fields', id, before, after, dub });
+}
+
+export function recordListUndo(before, after, beforeSelected, afterSelected) {
+  remember({ kind: 'list', before: structuredClone(before), after: structuredClone(after), beforeSelected, afterSelected });
 }
 
 export function syncUndoButtons() {
   const busy = projectBusy();
-  const u = $('#undoSentence'),
-    r = $('#redoSentence');
+  const u = $('#undoSentence'), r = $('#redoSentence');
   if (u) u.disabled = busy || undoStack.length === 0;
   if (r) r.disabled = busy || redoStack.length === 0;
 }
 
-async function applyHistoryEntry(entry, direction) {
+// Undo hands the dropped dub back; the server takes it only if it still fits the line.
+const DUB = ['tts_file', 'tts_cache_key', 'tts_attempt', 'tts_duration_seconds', 'tts_warning', 'tts_candidates'];
+const dubOf = (sentence) => Object.fromEntries(['id', ...DUB].map((key) => [key, sentence[key]]));
+const discardDub = { tts_file: null, tts_url: null, tts_candidates: [] };
+function applyPatch(sentence, patch) {
+  Object.assign(sentence, patch);
+  if ('zh_text' in patch) sentence.target_text = patch.zh_text;
+  if (MATERIAL.some((key) => key in patch)) Object.assign(sentence, discardDub);
+}
+
+async function applyHistoryEntry(entry, undoing) {
   if (!state.project || projectBusy()) return;
   if (entry.kind === 'fields') {
-    const sentence = state.project.sentences.find((s) => s.id === entry.id);
+    const sentence = find(entry.id);
     if (!sentence) return;
-    const patch = direction === 'undo' ? entry.before : entry.after;
-    Object.assign(sentence, patch);
-    if (
-      'source_text' in patch ||
-      'zh_text' in patch ||
-      'start_seconds' in patch ||
-      'end_seconds' in patch ||
-      'speaker_id' in patch
-    ) {
-      if ('zh_text' in patch) sentence.target_text = patch.zh_text;
-      sentence.tts_file = null;
-      sentence.tts_url = null;
-      sentence.tts_candidates = [];
-    }
-    hooks.setSelected(sentence.id);
-    await hooks.saveRows(sentence.id);
-  } else if (entry.kind === 'list') {
-    const snap = direction === 'undo' ? entry.before : entry.after;
-    state.project.sentences = structuredClone(snap);
-    hooks.setSelected(direction === 'undo' ? entry.beforeSelected : entry.afterSelected);
-    await hooks.saveRows();
+    const { dub } = entry;
+    entry.dub = dubOf(sentence);
+    applyPatch(sentence, undoing ? entry.before : entry.after);
+    state.selected = sentence.id;
+    await hooks.saveRows(sentence.id, dub?.tts_file ? [dub] : []);
+  } else {
+    const dubbed = new Set(state.project.sentences.filter((s) => s.tts_file).map((s) => s.id));
+    state.project.sentences = structuredClone(undoing ? entry.before : entry.after);
+    state.selected = undoing ? entry.beforeSelected : entry.afterSelected;
+    await hooks.saveRows(null, state.project.sentences.filter((s) => s.tts_file && !dubbed.has(s.id)).map(dubOf));
   }
+  state.picked.clear();
   hooks.renderProject();
 }
 
@@ -88,7 +83,7 @@ export async function undoEdit() {
   if (!undoStack.length || projectBusy()) return;
   const entry = undoStack.pop();
   redoStack.push(entry);
-  await applyHistoryEntry(entry, 'undo');
+  await applyHistoryEntry(entry, true);
   syncUndoButtons();
 }
 
@@ -96,156 +91,120 @@ export async function redoEdit() {
   if (!redoStack.length || projectBusy()) return;
   const entry = redoStack.pop();
   undoStack.push(entry);
-  await applyHistoryEntry(entry, 'redo');
+  await applyHistoryEntry(entry, false);
   syncUndoButtons();
 }
 
-export function refreshRowUI(sentenceId) {
-  const sentence = state.project?.sentences.find((s) => s.id === sentenceId);
-  if (!sentence) return;
-  const tr = $(`#rows tr[data-sentence="${CSS.escape(sentenceId)}"]`);
-  if (tr) {
-    const dub = tr.querySelector('.dub');
-    const orig = tr.querySelector('.orig');
-    if (dub) dub.innerHTML = dubCell(sentence);
-    if (orig) orig.innerHTML = `${originalCell(sentence)}${flagsCell(sentence)}`;
-  }
-  hooks?.refreshStats?.();
-  if (sentenceId === hooks?.getSelected?.()) refreshWaveform(sentence);
-}
-
-export async function commitSentenceEdit(
-  sentence,
-  beforePatch,
-  patch,
-  { refresh = false, prevCandidates = null } = {},
-) {
-  const prevMeta = {
-    target_text: sentence.target_text,
-    tts_file: sentence.tts_file,
-    tts_url: sentence.tts_url,
-    tts_candidates: prevCandidates ?? sentence.tts_candidates,
-    status: sentence.status,
-    review_locked: sentence.review_locked,
-    translation_warning: sentence.translation_warning,
-  };
-  recordFieldUndo(sentence.id, beforePatch, patch);
-  Object.assign(sentence, patch);
-  if ('zh_text' in patch) sentence.target_text = patch.zh_text;
-  const material = ['source_text', 'zh_text', 'target_text', 'start_seconds', 'end_seconds', 'speaker_id'].some(
-    (k) => k in patch,
-  );
-  if (material) {
-    sentence.tts_file = null;
-    sentence.tts_url = null;
-    sentence.tts_candidates = [];
-  }
+export async function commitSentenceEdit(sentence, before, patch, { refresh = false } = {}) {
+  const previous = { ...sentence };
+  recordFieldUndo(sentence.id, before, patch, dubOf(sentence));
+  applyPatch(sentence, patch);
   try {
     await hooks.saveRows(sentence.id);
     if (refresh) hooks.renderProject();
-    else refreshRowUI(sentence.id);
+    else hooks.refreshSentence(sentence.id);
   } catch (error) {
-    Object.assign(sentence, beforePatch, prevMeta);
-    if (undoStack.length) undoStack.pop();
+    Object.assign(sentence, previous);
+    undoStack.pop();
     syncUndoButtons();
     hooks.renderProject();
     throw error;
   }
 }
 
-export async function playSourceSlice(sentence) {
-  if (!sentence) return;
-  stopAllAudio('source');
-  const source = $('#sourcePlayer');
-  source.currentTime = sentence.start_seconds;
-  sliceEndAt = sentence.end_seconds;
-  $('#playSource').textContent = 'Ⅱ';
-  await source.play().catch(() => {});
+export const commitTimes = (sentence, start, end) =>
+  commitSentenceEdit(
+    sentence,
+    { start_seconds: sentence.start_seconds, end_seconds: sentence.end_seconds },
+    { start_seconds: start, end_seconds: end },
+    { refresh: true },
+  );
+
+// The sentences an action applies to: everything picked, else the selected one.
+export function selection() {
+  const all = state.project?.sentences || [];
+  if (state.picked.size > 1) return all.filter((s) => state.picked.has(s.id));
+  return all.filter((s) => s.id === state.selected);
 }
 
-export async function playDubClip(sentence) {
-  if (!sentence?.tts_url) return;
-  stopAllAudio('dub');
-  sliceEndAt = null;
-  const dub = $('#dubPlayer');
-  $('#playSource').textContent = '▶';
-  dub.src = sentence.tts_url;
-  dub.currentTime = 0;
-  await dub.play().catch(() => {});
-}
-
-export function checkSourceSliceStop(source) {
-  if (sliceEndAt !== null && source.currentTime >= sliceEndAt) {
-    sliceEndAt = null;
-    source.pause();
-    $('#playSource').textContent = '▶';
+function markRows() {
+  for (const row of $('#rows').querySelectorAll('tr[data-sentence]')) {
+    row.classList.toggle('sel', row.dataset.sentence === state.selected);
+    row.classList.toggle('picked', state.picked.has(row.dataset.sentence));
   }
 }
 
-export function clearSourceSliceStop() {
-  sliceEndAt = null;
+export function selectSentence(id, { toggle = false, extend = false, move = true } = {}) {
+  const { picked } = state;
+  if (extend && state.selected) {
+    const list = hooks.filteredSentences().map((s) => s.id);
+    const [from, to] = [list.indexOf(state.selected), list.indexOf(id)].sort((a, b) => a - b);
+    state.picked = new Set(list.slice(Math.max(0, from), to + 1));
+  } else if (toggle) {
+    if (!picked.size && state.selected) picked.add(state.selected);
+    if (!picked.delete(id)) picked.add(id);
+    state.selected = picked.has(id) ? id : [...picked].at(-1) || id;
+  } else {
+    picked.clear();
+    state.selected = id;
+  }
+  markRows();
+  const sentence = find(state.selected);
+  if (move && sentence && !toggle && !extend && !isPlaying()) seek(sentence.start_seconds);
+  window.dispatchEvent(new Event('sentence-selected'));
+}
+
+export function refreshRowUI(id) {
+  const sentence = find(id);
+  const cell = sentence && rowOf(id)?.querySelector('.state');
+  if (cell) cell.innerHTML = statusCell(sentence);
+}
+
+export function refreshStates() {
+  for (const row of $('#rows').querySelectorAll('tr[data-sentence]')) refreshRowUI(row.dataset.sentence);
 }
 
 function computeOffsets(sentences) {
-  const total = sentences.length;
-  const offsets = new Float64Array(total + 1);
-  let y = 0;
-  for (let i = 0; i < total; i += 1) {
-    offsets[i] = y;
-    y += rowHeights.get(sentences[i].id) || ROW_HEIGHT;
-  }
-  offsets[total] = y;
+  const offsets = new Float64Array(sentences.length + 1);
+  sentences.forEach((s, i) => (offsets[i + 1] = offsets[i] + (rowHeights.get(s.id) || ROW_HEIGHT)));
   return offsets;
 }
 
-function speakerSortKey(id) {
-  const match = String(id || '').match(/^S(\d+)$/i);
-  return match ? [0, Number(match[1]), id] : [1, 0, String(id).toLowerCase()];
+export function speakersOf(project) {
+  const found = new Set(['S01', 'S02', ...Object.keys(project?.speaker_references || {})]);
+  for (const s of project?.sentences || []) if (s.speaker_id?.trim()) found.add(s.speaker_id.trim());
+  return [...found].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 }
 
-function speakerOptionsForProject() {
-  const found = new Set(['S01', 'S02']);
-  for (const s of state.project?.sentences || []) {
-    const spk = (s.speaker_id || '').trim();
-    if (spk) found.add(spk);
-  }
-  for (const key of Object.keys(state.project?.speaker_references || {})) {
-    if (key.trim()) found.add(key.trim());
-  }
-  return [...found].sort((a, b) => {
-    const [ga, na, sa] = speakerSortKey(a);
-    const [gb, nb, sb] = speakerSortKey(b);
-    return ga - gb || na - nb || sa.localeCompare(sb);
-  });
+export function speakerOptions(speakers, current) {
+  const known = speakers.map((name) => `<option value="${esc(name)}"${name === current ? ' selected' : ''}>${esc(name)}</option>`);
+  return `<option value=""${current ? '' : ' selected'}>—</option>${known.join('')}<option value="__new__">${esc(t('新增…'))}</option>`;
 }
 
-function speakerToneIndex(speakerId) {
-  const value = String(speakerId || '').trim();
-  if (!value) return '';
-  const match = value.match(/^S(\d+)$/i);
-  if (match) return String((Number(match[1]) - 1) % 6);
-  let hash = 0;
-  for (let i = 0; i < value.length; i += 1) hash = (hash * 31 + value.charCodeAt(i)) | 0;
-  return String(Math.abs(hash) % 6);
-}
-
-function speakerCell(sentence, speakers, busy) {
-  const cur = (sentence.speaker_id || '').trim();
-  const tone = speakerToneIndex(cur);
-  const opts = [
-    `<option value=""${cur ? '' : ' selected'}>—</option>`,
-    ...speakers.map(
-      (spk) => `<option value="${esc(spk)}"${cur === spk ? ' selected' : ''}>${esc(spk)}</option>`,
-    ),
-    `<option value="__new__">${esc(t('+ 新增…'))}</option>`,
-  ].join('');
-  return `<select class="spk-select" data-row-field="speaker_id"${tone !== '' ? ` data-spk-tone="${tone}"` : ''} aria-label="${esc(t('说话人'))}"${busy ? ' disabled' : ''}>${opts}</select>`;
+function rowHTML(sentence, { speakers, busy, anchor, language }) {
+  const id = esc(sentence.id);
+  const silent = isSilent(sentence);
+  const classes = [
+    !sentence.enabled && !silent && 'off',
+    sentence.id === state.selected && 'sel',
+    state.picked.has(sentence.id) && 'picked',
+    sentence.id === state.playing && 'now',
+  ].filter(Boolean);
+  const label = t('播放这一句');
+  return (
+    `<tr data-sentence="${id}" class="${classes.join(' ')}"><td class="mark"><button type="button" class="btn quiet icon" data-play-source="${id}" title="${label}" aria-label="${label}">${icon('play')}</button>${
+      sentence.id === anchor ? `<span class="anchor" title="${t('参考句')}">${icon('mark')}</span>` : ''
+    }</td><td class="time">${clock(sentence.start_seconds)}</td>` +
+    `<td class="spk"><select class="spk-select" data-row-field="speaker_id" aria-label="${t('说话人')}"${busy ? ' disabled' : ''}>${speakerOptions(speakers, (sentence.speaker_id || '').trim())}</select></td>` +
+    `<td lang="${esc(language)}" contenteditable="${!busy}" spellcheck="false" data-row-field="source_text">${esc(sentence.source_text)}</td>` +
+    `<td contenteditable="${!busy}" spellcheck="false" data-row-field="zh_text"${silent ? ` data-empty="${t('无台词')}"` : ''}>${esc(textOf(sentence))}</td>` +
+    `<td class="state">${statusCell(sentence)}</td></tr>`
+  );
 }
 
 export function renderVirtualRows(sentences, selectedId, { force = false } = {}) {
   if (!state.project) return;
-  const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
-  if (!force && activeEl?.closest?.('#rows [contenteditable="true"]')) {
+  if (!force && editing()) {
     pendingRenderAfterBlur = true;
     return;
   }
@@ -255,208 +214,157 @@ export function renderVirtualRows(sentences, selectedId, { force = false } = {})
   const scrollTop = box ? box.scrollTop : 0;
   const viewHeight = box && box.clientHeight > 0 ? box.clientHeight : 560;
   const offsets = computeOffsets(sentences);
-  let lo = 0, hi = total;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (offsets[mid + 1] <= scrollTop) lo = mid + 1;
-    else hi = mid;
-  }
-  const startIdx = Math.max(0, lo - OVERSCAN);
-  let endLo = lo, endHi = total;
-  while (endLo < endHi) {
-    const mid = (endLo + endHi) >> 1;
-    if (offsets[mid] < scrollTop + viewHeight) endLo = mid + 1;
-    else endHi = mid;
-  }
-  const speakers = speakerOptionsForProject();
-  const endIdx = Math.min(total, Math.max(startIdx + 40, endLo + OVERSCAN));
+  const first = offsets.findIndex((_, i) => i === total || offsets[i + 1] > scrollTop);
+  let last = first;
+  while (last < total && offsets[last] < scrollTop + viewHeight) last += 1;
+  const startIdx = Math.max(0, first - OVERSCAN);
+  const endIdx = Math.min(total, Math.max(startIdx + 40, last + OVERSCAN));
+  const speakers = speakersOf(state.project);
   const windowKey = `${startIdx}:${endIdx}:${total}:${selectedId}:${busy}:${speakers.join(',')}`;
   if (!force && windowKey === lastWindowKey) return;
   lastWindowKey = windowKey;
-  const topPad = offsets[startIdx];
-  const bottomPad = Math.max(0, offsets[total] - offsets[endIdx]);
-  const srcLang = state.project.source_language || 'ja';
-
-  const sliceHTML = sentences
+  const { settings = {}, source_language: language = 'ja', reference_external: external } = state.project;
+  const anchor = external ? '' : settings.tts_reference_sentence_id;
+  const html = sentences
     .slice(startIdx, endIdx)
-    .map((sentence) => {
-      const txt = sentence.target_text ?? sentence.zh_text ?? '';
-      return `<tr data-sentence="${esc(sentence.id)}" class="${!sentence.enabled ? 'off' : ''} ${selectedId === sentence.id ? 'sel' : ''}"><td><input type="checkbox" data-row-field="enabled"${sentence.enabled ? ' checked' : ''}${busy ? ' disabled' : ''} aria-label="${t('启用句子')}"></td><td class="id">${esc(sentence.id)}</td><td class="spk">${speakerCell(sentence, speakers, busy)}</td><td class="time"><button type="button" class="play src-play" data-play-source="${esc(sentence.id)}" title="${t('试听原声片段')}" aria-label="${t('试听原声片段')}">▶</button><span class="time-span">${time(sentence.start_seconds)}<br>– ${time(sentence.end_seconds)}</span></td><td lang="${esc(srcLang)}" contenteditable="${!busy}" data-row-field="source_text">${esc(sentence.source_text)}</td><td contenteditable="${!busy}" data-row-field="zh_text">${esc(txt)}</td><td class="dub">${dubCell(sentence)}</td><td class="orig">${originalCell(sentence)}${flagsCell(sentence)}</td></tr>`;
-    })
+    .map((sentence) => rowHTML(sentence, { speakers, busy, anchor, language }))
     .join('');
-
-  const topSpacer = topPad > 0 ? `<tr class="vs-spacer" aria-hidden="true"><td colspan="8" style="height:${topPad}px"></td></tr>` : '';
-  const botSpacer = bottomPad > 0 ? `<tr class="vs-spacer" aria-hidden="true"><td colspan="8" style="height:${bottomPad}px"></td></tr>` : '';
-  const tbody = $('#rows');
-  tbody.innerHTML = `${topSpacer}${sliceHTML}${botSpacer}`;
-  if (typeof tbody.querySelectorAll === 'function') {
-    for (const tr of tbody.querySelectorAll('tr[data-sentence]')) {
-      if (tr.offsetHeight > 0) rowHeights.set(tr.dataset.sentence, tr.offsetHeight);
-    }
-  }
+  // A hidden speaker column must not come back as an empty one.
+  const columns = $('#sentences')?.classList?.contains('multi') ? 6 : 5;
+  const spacer = (height) => (height > 0 ? `<tr class="vs-spacer" aria-hidden="true"><td colspan="${columns}" style="height:${height}px"></td></tr>` : '');
+  const body = $('#rows');
+  body.innerHTML = spacer(offsets[startIdx]) + html + spacer(offsets[total] - offsets[endIdx]);
+  for (const row of body.querySelectorAll?.('tr[data-sentence]') || [])
+    if (row.offsetHeight > 0) rowHeights.set(row.dataset.sentence, row.offsetHeight);
 }
 
 export function scrollToSentenceIndex(index) {
   const box = $('.tablebox');
   if (!box || index < 0) return;
   const list = hooks?.filteredSentences?.() || [];
-  const targetTop = list.length > index ? computeOffsets(list)[index] : index * ROW_HEIGHT;
-  const viewH = box.clientHeight || 480;
-  if (targetTop < box.scrollTop + ROW_HEIGHT || targetTop > box.scrollTop + viewH - ROW_HEIGHT * 2) {
-    box.scrollTop = Math.max(0, targetTop - Math.floor(viewH * 0.35));
+  const top = list.length > index ? computeOffsets(list)[index] : index * ROW_HEIGHT;
+  const height = box.clientHeight || 480;
+  if (top < box.scrollTop + ROW_HEIGHT || top > box.scrollTop + height - ROW_HEIGHT * 2)
+    box.scrollTop = Math.max(0, top - Math.floor(height * 0.35));
+}
+
+// Scroll a sentence into the window, draw its row and optionally put the cursor in a cell.
+export function revealSentence(id, field = '') {
+  const list = hooks.filteredSentences();
+  scrollToSentenceIndex(list.findIndex((s) => s.id === id));
+  renderVirtualRows(list, id, { force: true });
+  hooks.syncBusy();
+  const cell = field && rowOf(id)?.querySelector(`[data-row-field="${field}"]`);
+  if (!cell) return;
+  cell.focus({ preventScroll: true });
+  const range = window.getSelection();
+  range?.selectAllChildren(cell);
+  range?.collapseToEnd();
+}
+
+const isVisible = (id) => {
+  const row = rowOf(id)?.getBoundingClientRect();
+  const box = $('.tablebox').getBoundingClientRect();
+  return Boolean(row && row.bottom > box.top && row.top < box.bottom);
+};
+
+// While playing on, the table follows as long as the current line was in view.
+function followPlayback({ detail: { id, before } }) {
+  const follow = id && before && !editing() && isVisible(before) && !isVisible(id);
+  rowOf(before)?.classList.remove('now');
+  if (follow) revealSentence(id);
+  rowOf(id)?.classList.add('now');
+}
+
+function onEditKey(event, cell) {
+  if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey && !event.isComposing)) {
+    event.preventDefault();
+    const { rowField } = cell.dataset;
+    const { sentence } = cell.closest('tr').dataset;
+    cell.blur();
+    if (event.key === 'Escape' || event.ctrlKey || event.metaKey) return;
+    // Enter goes on to the line below, for reading through a translation.
+    const list = hooks.filteredSentences();
+    const next = list[list.findIndex((s) => s.id === sentence) + 1];
+    if (!next) return;
+    selectSentence(next.id);
+    revealSentence(next.id, rowField);
   }
 }
 
-export function renderSentenceControls(selectedId, totalCount, syncBusy) {
-  const existing = $('#sentenceControls details');
-  if (existing) detailsOpen = Boolean(existing.open);
-  const sentence = state.project?.sentences.find((s) => s.id === selectedId);
-  $('#sentenceControls').innerHTML =
-    `<div class="tools"><button class="btn" id="addSentence">${t('新增句子')}</button>${sentence ? `<button class="btn" id="deleteSentence">${t('删除句子')}</button><button class="btn plain" id="sentenceReference">${t('设为项目音色参考')}</button>` : ''}<button class="btn plain small" id="undoSentence" title="Ctrl+Z">${t('撤销')}</button><button class="btn plain small" id="redoSentence" title="Ctrl+Y">${t('重做')}</button><span class="saved kbd-hint">${t('共 {count} 句 · ↑↓ 选句 · 空格试听 · 回车编辑', { count: totalCount })}</span></div>` +
-    (sentence
-      ? `<div class="waveform-wrap"><canvas id="sentenceWaveform" height="56" aria-label="${t('句子波形与起止点拖动')}"></canvas><span class="waveform-meta" id="waveformLabel"></span></div><details${detailsOpen ? ' open' : ''}><summary>${t('所选句子')} · ${esc(sentence.id)}</summary><div class="card group">${field('说话人', `<input type="text" data-detail="speaker_id" value="${esc(sentence.speaker_id || '')}" placeholder="S01">`)}${field('开始（秒）', `<input type="number" step="any" data-detail="start_seconds" value="${sentence.start_seconds}">`)}${field('结束（秒）', `<input type="number" step="any" data-detail="end_seconds" value="${sentence.end_seconds}">`)}${field('原声音量微调（dB）', `<input type="number" step="any" min="-60" max="12" data-detail="original_audio_gain_db" value="${sentence.original_audio_gain_db}">`)}${field('播放配音', `<input type="checkbox" data-detail="chinese_audio_enabled"${sentence.chinese_audio_enabled ? ' checked' : ''}>`)}${field('配音音量微调（dB）', `<input type="number" step="any" min="-60" max="12" data-detail="chinese_audio_gain_db" value="${sentence.chinese_audio_gain_db}">`)}</div><p class="stat">${esc(sentence.script_review_note || (sentence.error_code ? `[${sentence.error_code}] ${sentence.error}` : sentence.error) || '')}</p></details>`
-      : '');
-  syncBusy();
-  syncUndoButtons();
-  if (sentence) refreshWaveform(sentence);
-  if (typeof window?.dispatchEvent === 'function' && typeof Event === 'function') {
+async function onTableKey(event) {
+  const list = hooks.filteredSentences();
+  const mod = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  if (mod && key === 'z') return event.shiftKey ? redoEdit() : undoEdit();
+  if (mod && key === 'y') return redoEdit();
+  if (!list.length) return false;
+  const index = Math.max(0, list.findIndex((s) => s.id === state.selected));
+  if (mod && key === 'a') {
+    state.picked = new Set(list.map((s) => s.id));
+    markRows();
     window.dispatchEvent(new Event('sentence-selected'));
-  }
+  } else if (key === 'arrowdown' || key === 'arrowup') {
+    const next = list[Math.max(0, Math.min(list.length - 1, index + (key === 'arrowdown' ? 1 : -1)))];
+    selectSentence(next.id);
+    revealSentence(next.id);
+  } else if (key === ' ') {
+    if (isPlaying()) pause();
+    else await playSentence(list[index]);
+  } else if (key === 'enter' && !projectBusy()) revealSentence(list[index].id, 'zh_text');
+  else if (key === 'delete' && !projectBusy()) await hooks.deleteSelection();
+  else if (key === 'escape' && state.picked.size) selectSentence(state.selected, { move: false });
+  else return false;
+  return true;
 }
 
 export function initializeSentenceEditor(editorHooks) {
   hooks = editorHooks;
-  registerAudioStopper('slice', clearSourceSliceStop);
-  let rafPending = false;
-  const box = $('.tablebox');
-  if (box) {
-    box.addEventListener(
-      'scroll',
-      () => {
-        if (rafPending || !state.project) return;
-        rafPending = true;
-        requestAnimationFrame(() => {
-          rafPending = false;
-          renderVirtualRows(hooks.filteredSentences(), hooks.getSelected());
-          hooks.syncBusy();
-        });
-      },
-      { passive: true },
-    );
-  }
+  let framePending = false;
+  $('.tablebox')?.addEventListener(
+    'scroll',
+    () => {
+      if (framePending || !state.project) return;
+      framePending = true;
+      requestAnimationFrame(() => {
+        framePending = false;
+        renderVirtualRows(hooks.filteredSentences(), state.selected);
+        hooks.syncBusy();
+      });
+    },
+    { passive: true },
+  );
   document.addEventListener('focusout', () => {
     if (!pendingRenderAfterBlur || !state.project) return;
     setTimeout(() => {
-      if (!pendingRenderAfterBlur || !state.project) return;
-      if (document.activeElement?.closest?.('#rows [contenteditable="true"]')) return;
+      if (!pendingRenderAfterBlur || !state.project || editing()) return;
       pendingRenderAfterBlur = false;
-      renderVirtualRows(hooks.filteredSentences(), hooks.getSelected(), { force: true });
+      renderVirtualRows(hooks.filteredSentences(), state.selected, { force: true });
       hooks.syncBusy();
     }, 0);
   });
-
-  initializeWaveform({
-    getSelectedSentence: () => state.project?.sentences.find((s) => s.id === hooks.getSelected()),
-    onBoundaryCommit: async (sentence, beforeStart, beforeEnd) => {
-      const prevMeta = {
-        tts_file: sentence.tts_file,
-        tts_url: sentence.tts_url,
-        tts_candidates: sentence.tts_candidates,
-        status: sentence.status,
-        review_locked: sentence.review_locked,
-        translation_warning: sentence.translation_warning,
-      };
-      recordFieldUndo(
-        sentence.id,
-        { start_seconds: beforeStart, end_seconds: beforeEnd },
-        { start_seconds: sentence.start_seconds, end_seconds: sentence.end_seconds },
-      );
-      sentence.tts_file = null;
-      sentence.tts_url = null;
-      sentence.tts_candidates = [];
-      try {
-        await hooks.saveRows(sentence.id);
-        hooks.renderProject();
-      } catch (error) {
-        sentence.start_seconds = beforeStart;
-        sentence.end_seconds = beforeEnd;
-        Object.assign(sentence, prevMeta);
-        if (undoStack.length) undoStack.pop();
-        syncUndoButtons();
-        hooks.renderProject();
-        throw error;
-      }
-    },
-    onAuditionSlice: (sentence) => playSourceSlice(sentence),
+  // Only the text of what is pasted; styles from a web page would end up in the table.
+  document.addEventListener('paste', (event) => {
+    if (!event.target.closest?.('#rows [contenteditable="true"]')) return;
+    event.preventDefault();
+    document.execCommand('insertText', false, event.clipboardData.getData('text/plain').replace(/\s*\n\s*/g, ' '));
   });
-
+  window.addEventListener('sentence-playing', followPlayback);
   document.addEventListener(
     'keydown',
     guard(async (event) => {
-      if (state.page !== 'project' || !state.project) return;
-      if ($('#dialog')?.classList.contains('on') || $('#wizard')?.classList.contains('on')) return;
-
-      const editable = event.target.closest('[contenteditable="true"]');
-      if (editable) {
-        if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
-          event.preventDefault();
-          editable.blur();
-        }
+      if (state.page !== 'project' || !state.project || $('.mask.on')) return;
+      const cell = event.target.closest('[contenteditable="true"]');
+      if (cell) {
+        onEditKey(event, cell);
         return;
       }
-
-      const inControl = event.target.closest('input, textarea, select');
-      const mod = event.ctrlKey || event.metaKey;
-      if (!inControl && mod && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        if (event.shiftKey) await redoEdit();
-        else await undoEdit();
-        return;
-      }
-      if (!inControl && mod && event.key.toLowerCase() === 'y') {
-        event.preventDefault();
-        await redoEdit();
-        return;
-      }
-      if (inControl || event.target.closest('button, summary, a')) return;
-
-      const list = hooks.filteredSentences();
-      if (!list.length) return;
-      const curIdx = Math.max(0, list.findIndex((s) => s.id === hooks.getSelected()));
-
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const nextIdx = Math.max(0, Math.min(list.length - 1, curIdx + (event.key === 'ArrowDown' ? 1 : -1)));
-        const target = list[nextIdx];
-        hooks.setSelected(target.id);
-        $('#sourcePlayer').currentTime = target.start_seconds;
-        scrollToSentenceIndex(nextIdx);
-        renderVirtualRows(list, target.id, { force: true });
-        renderSentenceControls(target.id, list.length, hooks.syncBusy);
-      } else if (event.key === ' ') {
-        event.preventDefault();
-        const current = list[curIdx];
-        const source = $('#sourcePlayer'),
-          dub = $('#dubPlayer');
-        if (!source.paused || !dub.paused) {
-          stopAllAudio();
-        } else if (hooks.getListenMode() === 'dub' && current.tts_url) {
-          await playDubClip(current);
-        } else {
-          await playSourceSlice(current);
-        }
-      } else if (event.key === 'Enter' && !projectBusy()) {
-        event.preventDefault();
-        scrollToSentenceIndex(curIdx);
-        renderVirtualRows(list, list[curIdx].id, { force: true });
-        const cell = $(`#rows tr[data-sentence="${CSS.escape(list[curIdx].id)}"] [data-row-field="zh_text"]`);
-        if (cell) {
-          cell.focus();
-          const sel = window.getSelection();
-          sel?.selectAllChildren(cell);
-          sel?.collapseToEnd();
-        }
-      }
+      if (event.target.closest('input, textarea, select, .menu')) return;
+      if ([' ', 'Enter'].includes(event.key) && event.target.closest('button, summary, a')) return;
+      const handled = [' ', 'ArrowUp', 'ArrowDown', 'Enter', 'Delete', 'Escape'].includes(event.key) || ((event.ctrlKey || event.metaKey) && /^[azy]$/i.test(event.key));
+      if (!handled) return;
+      event.preventDefault();
+      await onTableKey(event);
     }),
   );
 }

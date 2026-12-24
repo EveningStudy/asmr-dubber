@@ -286,15 +286,23 @@ def test_models_catalog_and_recommended_bundle_align_with_onboarding(tmp_path, m
         def is_set(self):
             return False
 
+    monkeypatch.setattr(models.importlib.util, "find_spec", lambda _name: object())
+    monkeypatch.setattr(
+        models, "cached_model_path", lambda repository: installed.append(repository) or tmp_path
+    )
+    monkeypatch.setattr(runtime, "detect_hardware", lambda: replace(GPU, vram_gb=8.0))
+    assert models.catalog()["recommended"] == ["anime_whisper", "indextts2", "dub_check"]
+
     monkeypatch.setattr(runtime, "detect_hardware", lambda: GPU)
     gpu_catalog = models.catalog()
-    assert gpu_catalog["recommended"] == ["anime_whisper", "indextts2"]
+    assert gpu_catalog["recommended"] == ["anime_whisper", "indextts2_5", "dub_check"]
     assert {item["id"] for item in gpu_catalog["items"] if item.get("recommended")} == {
         "anime_whisper",
-        "indextts2",
+        "indextts2_5",
+        "dub_check",
     }
     models._download({"model": "recommended"}, lambda *a, **k: None, Token())
-    assert installed == ["anime_whisper", "indextts2"]
+    assert installed == ["anime_whisper", "indextts2_5", models.DUB_CHECK_MODEL]
 
     installed.clear()
     cpu_profile = replace(GPU, gpu=None, vram_gb=None, cuda_available=False)
@@ -305,9 +313,9 @@ def test_models_catalog_and_recommended_bundle_align_with_onboarding(tmp_path, m
     assert installed == ["parakeet_nemo"]
 
     models_js = files("asmr_dubber").joinpath("frontend/models.js").read_text(encoding="utf-8")
-    assert "anime-whisper" in models_js and "catalog.recommended" in models_js
+    assert "entry.recommended" in models_js and "catalog.recommended" in models_js
     translations = locale_catalog()
-    for name in ("session.js", "app.js", "projects.js", "compare_player.js", "models.js"):
+    for name in ("session.js", "app.js", "projects.js", "player.js", "models.js"):
         source = files("asmr_dubber").joinpath("frontend", name).read_text(encoding="utf-8")
         assert len(source.splitlines()) < 500, name
         for text in re.findall(r"\bt\('([^'$]*[一-鿿][^']*)'", source):
@@ -398,7 +406,7 @@ def test_asr_upgrade_prompt_targets_upgraded_legacy_japanese_gpu_users(tmp_path,
 
     # All new upgrade prompt strings have English translations.
     translations = locale_catalog()
-    for text in ("推荐切换到 anime-whisper", "立即切换", "切换并下载"):
+    for text in ("换用 anime-whisper 识别日语？", "换用", "下载并换用"):
         assert text in translations
 
 

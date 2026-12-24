@@ -1,23 +1,26 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 
 namespace ASMRDubberLauncher
 {
-    internal static partial class Program
+    // Child processes: hidden PowerShell scripts, their output, and a job that ends with us.
+    internal sealed partial class Backend
     {
-        private static void InitializeChildProcessJob()
+        private const long LogLimit = 2 * 1024 * 1024;
+        private IntPtr jobHandle;
+
+        private void InitializeChildProcessJob()
         {
             jobHandle = NativeMethods.CreateJobObject(IntPtr.Zero, null);
-            if (jobHandle == IntPtr.Zero)
-            {
-                return;
-            }
-
+            if (jobHandle == IntPtr.Zero) return;
             NativeMethods.JobObjectExtendedLimitInformation information =
                 new NativeMethods.JobObjectExtendedLimitInformation();
-            information.BasicLimitInformation.LimitFlags =
-                NativeMethods.JobObjectLimitKillOnJobClose;
+            information.BasicLimitInformation.LimitFlags = NativeMethods.JobObjectLimitKillOnJobClose;
             int length = Marshal.SizeOf(information);
             IntPtr pointer = Marshal.AllocHGlobal(length);
             try
@@ -29,8 +32,7 @@ namespace ASMRDubberLauncher
                     pointer,
                     (uint)length))
                 {
-                    NativeMethods.CloseHandle(jobHandle);
-                    jobHandle = IntPtr.Zero;
+                    CloseChildProcessJob();
                 }
             }
             finally
@@ -39,51 +41,204 @@ namespace ASMRDubberLauncher
             }
         }
 
-        private static void CancelRequested(object sender, ConsoleCancelEventArgs e)
+        private void CloseChildProcessJob()
         {
-            e.Cancel = true;
-            stopping = true;
-            Console.WriteLine();
-            WriteInfo("正在停止 ASMR Dubber……");
-            StopActiveProcessTree();
+            if (jobHandle == IntPtr.Zero) return;
+            NativeMethods.CloseHandle(jobHandle);
+            jobHandle = IntPtr.Zero;
         }
 
-        private static void StopActiveProcessTree()
+        internal static string FindPowerShell()
         {
-            Process process = activeProcess;
-            if (process == null)
+            string pwsh = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                "PowerShell", "7", "pwsh.exe");
+            if (File.Exists(pwsh)) return pwsh;
+            string windowsPowerShell = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                "WindowsPowerShell", "v1.0", "powershell.exe");
+            return File.Exists(windowsPowerShell) ? windowsPowerShell : null;
+        }
+
+        private Process StartScript(string script, string extraArguments)
+        {
+            string powershell = FindPowerShell();
+            if (powershell == null)
             {
-                return;
+                throw new FileNotFoundException(Program.T(
+                    "找不到 PowerShell 7 或 Windows 自带的 PowerShell。",
+                    "Neither PowerShell 7 nor Windows PowerShell was found."));
             }
-            try
+            ProcessStartInfo info = new ProcessStartInfo();
+            info.FileName = powershell;
+            info.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""
+                + Path.Combine(root, "scripts", "windows", script) + "\" " + extraArguments;
+            info.EnvironmentVariables["ASMR_DUBBER_LAUNCH_SNAPSHOT"] = SnapshotFile;
+            Log("> " + script + " " + extraArguments);
+            return StartHidden(info);
+        }
+
+        // Null when the scripts have not recorded a usable environment yet.
+        private Process StartService(int port)
+        {
+            string python = Path.Combine(root, ".asmr-dubber", "venv", "Scripts", "python.exe");
+            string snapshot = ReadText(SnapshotFile);
+            if (snapshot.Length == 0 || !File.Exists(python)) return null;
+            ProcessStartInfo info = new ProcessStartInfo();
+            info.FileName = python;
+            info.Arguments = "-m asmr_dubber.cli ui --host 127.0.0.1 --port " + port;
+            foreach (string line in snapshot.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                if (process.HasExited)
+                int split = line.IndexOf('=');
+                if (split < 1) return null;
+                string name = line.Substring(0, split);
+                string value = line.Substring(split + 1);
+                if (name == "ASMR_DUBBER_FFMPEG" && !File.Exists(value)) return null;
+                if (name[0] == '+')
                 {
-                    return;
+                    name = name.Substring(1);
+                    value += info.EnvironmentVariables[name];
                 }
-                ProcessStartInfo stopInfo = new ProcessStartInfo();
-                stopInfo.FileName = "taskkill.exe";
-                stopInfo.Arguments = "/PID " + process.Id + " /T /F";
-                stopInfo.UseShellExecute = false;
-                stopInfo.CreateNoWindow = true;
-                using (Process stop = Process.Start(stopInfo))
-                {
-                    if (stop != null)
-                    {
-                        stop.WaitForExit(5000);
-                    }
-                }
+                info.EnvironmentVariables[name] = value;
             }
-            catch
+            Log("> python " + info.Arguments);
+            return StartHidden(info);
+        }
+
+        private Process StartHidden(ProcessStartInfo info)
+        {
+            info.WorkingDirectory = root;
+            info.UseShellExecute = false;
+            // One hidden console is shared by every child, so no window ever flashes up.
+            info.CreateNoWindow = true;
+            info.RedirectStandardOutput = true;
+            info.RedirectStandardError = true;
+            Process process = Process.Start(info);
+            if (jobHandle != IntPtr.Zero)
             {
+                NativeMethods.AssignProcessToJobObject(jobHandle, process.Handle);
+            }
+            ReadLines(process.StandardOutput.BaseStream);
+            ReadLines(process.StandardError.BaseStream);
+            return process;
+        }
+
+        private void ReadLines(Stream stream)
+        {
+            Thread reader = new Thread(delegate()
+            {
+                List<byte> line = new List<byte>();
+                byte[] buffer = new byte[4096];
                 try
                 {
-                    process.Kill();
+                    int count;
+                    while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        for (int index = 0; index < count; index++)
+                        {
+                            // Progress bars redraw with a carriage return; each state is a line.
+                            if (buffer[index] != 10 && buffer[index] != 13)
+                            {
+                                line.Add(buffer[index]);
+                                continue;
+                            }
+                            Publish(line);
+                        }
+                    }
+                    Publish(line);
                 }
-                catch
+                catch (IOException)
                 {
-                    // The process may already have exited between checks.
+                    // The process was stopped while it was writing.
                 }
+                catch (ObjectDisposedException)
+                {
+                    // The process was stopped while it was writing.
+                }
+            });
+            reader.IsBackground = true;
+            reader.Start();
+        }
+
+        private void Publish(List<byte> line)
+        {
+            if (line.Count == 0) return;
+            string text = Decode(line.ToArray());
+            line.Clear();
+            if (text.Trim().Length == 0) return;
+            Log(text);
+            Raise(Output, text);
+        }
+
+        // Our own programs write UTF-8, older Windows tools the local code page.
+        private static string Decode(byte[] bytes)
+        {
+            try
+            {
+                return new UTF8Encoding(false, true).GetString(bytes);
+            }
+            catch (DecoderFallbackException)
+            {
+                return Encoding.Default.GetString(bytes);
+            }
+        }
+
+        private static void RotateLog()
+        {
+            try
+            {
+                FileInfo file = new FileInfo(logFile);
+                if (!file.Exists || file.Length < LogLimit) return;
+                string older = logFile + ".old";
+                File.Delete(older);
+                file.MoveTo(older);
+            }
+            catch (IOException)
+            {
+                // Another program is reading the log; it is rotated next time.
+            }
+        }
+
+        internal static void Log(string message)
+        {
+            try
+            {
+                lock (LogLock)
+                {
+                    Directory.CreateDirectory(LogDirectory);
+                    File.AppendAllText(
+                        logFile,
+                        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + message + Environment.NewLine,
+                        new UTF8Encoding(false));
+                }
+            }
+            catch (IOException)
+            {
+                // Logging never stops the program.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Logging never stops the program.
+            }
+        }
+
+        private static void StopProcessTree(Process process)
+        {
+            if (process == null) return;
+            try
+            {
+                if (process.HasExited) return;
+                ProcessStartInfo info = new ProcessStartInfo();
+                info.FileName = "taskkill.exe";
+                info.Arguments = "/PID " + process.Id + " /T /F";
+                info.UseShellExecute = false;
+                info.CreateNoWindow = true;
+                using (Process stop = Process.Start(info)) stop.WaitForExit(5000);
+            }
+            catch (Exception exception)
+            {
+                // The process may already have exited between the checks; the job ends the rest.
+                Log("Stopping the service: " + exception.Message);
             }
         }
 

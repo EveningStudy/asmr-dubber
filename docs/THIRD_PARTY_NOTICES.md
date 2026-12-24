@@ -1,6 +1,6 @@
 中文 | [English](en/THIRD_PARTY_NOTICES.md)
 
-[文档索引](INDEX.md) · [README](../README.md)
+[← 回到 README](../README.md)
 
 # 第三方软件、模型与服务
 
@@ -34,7 +34,18 @@ IndexTTS2 与 IndexTTS-2.5 来自[index-tts/index-tts](https://github.com/index-
 
 两个本地后端分别固定上游源码 revision，并在各自隔离运行时保留 `LICENSE`、`LICENSE_ZH.txt` 和相关说明。运行或分发前应阅读这些原文；不同意时不要安装或使用。
 
+## 本地翻译
+
+| 组件 | 上游 | 上游标示的许可证 |
+|---|---|---|
+| llama.cpp | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT；下载固定版本的官方 Vulkan 构建 |
+| Index-Translate 9B | [IndexTeam/Index-Translate-9B-GGUF](https://huggingface.co/IndexTeam/Index-Translate-9B-GGUF) | Apache-2.0 |
+
+两者都只在用户点“下载”时获取，不随程序分发。
+
 ## 基础运行时和媒体组件
+
+Windows 启动器随仓库附带 Microsoft Edge WebView2 SDK 的三个运行文件（`launcher/windows/webview2/`，BSD 风格许可证，原文在同一文件夹的 `LICENSE.txt`）。WebView2 运行时本身是 Windows 的一部分，不随本项目分发。
 
 安装器可能获取以下软件：
 

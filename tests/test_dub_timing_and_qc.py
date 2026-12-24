@@ -7,6 +7,7 @@ import pytest
 import soundfile as sf
 
 from asmr_dubber import tts
+from asmr_dubber.errors import SynthesisError
 from asmr_dubber.models import DubProject, ProjectSettings, Sentence, load_project, save_project
 from asmr_dubber.timing import plan_dubbing_timing
 from asmr_dubber.tts import dub_problem, normalize_pauses, spoken_text, tts_cache_key
@@ -100,7 +101,11 @@ def test_broken_dubs_are_regenerated_with_a_new_seed_then_flagged(monkeypatch, t
                 id="flaky", start_seconds=2, end_seconds=3, source_text="b", zh_text="被治愈了呢"
             ),
             Sentence(
-                id="broken", start_seconds=4, end_seconds=5, source_text="c", zh_text="浸透了呢"
+                id="broken",
+                start_seconds=4,
+                end_seconds=5,
+                source_text="c",
+                zh_text="全都浸透了，好舒服呢",
             ),
         ],
     )
@@ -137,7 +142,11 @@ def test_when_every_retry_fails_the_least_wrong_take_is_kept(monkeypatch, tmp_pa
         },
         sentences=[
             Sentence(
-                id="hard", start_seconds=0, end_seconds=1, source_text="a", zh_text="被治愈了哦"
+                id="hard",
+                start_seconds=0,
+                end_seconds=1,
+                source_text="a",
+                zh_text="被你好好治愈了哦",
             ),
         ],
     )
@@ -207,6 +216,82 @@ def test_a_retry_that_cannot_regenerate_keeps_the_old_take_and_is_not_a_failure(
     assert failures == []
     assert (hard.tts_attempt, hard.tts_file, hard.status) == (0, "hard-0.wav", "synthesized")
     assert hard.tts_warning == "配音回听字错率 40%"
+
+
+def test_a_backend_that_dies_during_the_retry_keeps_the_dubbing(monkeypatch, tmp_path) -> None:
+    project = DubProject(
+        source={
+            "path": "source.wav",
+            "sha256": "0" * 64,
+            "duration_seconds": 10.0,
+            "sample_rate": 16000,
+            "channels": 1,
+        },
+        sentences=[
+            Sentence(
+                id="hard", start_seconds=0, end_seconds=1, source_text="a", zh_text="被治愈了哦"
+            ),
+        ],
+    )
+    project.settings.tts_asr_quality_check = True
+
+    def fake_backend(project, project_dir, source, force=False, sentence_ids=None, **kwargs):
+        sentence = project.sentences[0]
+        if sentence.tts_attempt:
+            raise SynthesisError("常驻进程意外退出")
+        _wav(project_dir / "hard-0.wav", 1.2)
+        sentence.tts_file = "hard-0.wav"
+        sentence.tts_cache_key = "key-0"
+        sentence.status = "synthesized"
+        return []
+
+    messages: list[str] = []
+    monkeypatch.setattr("asmr_dubber.tts_backends.synthesize_with_selected_backend", fake_backend)
+    monkeypatch.setattr(
+        "asmr_dubber.dub_qc.dub_asr_check", lambda *_args: ("配音回听字错率 40%", 0.4)
+    )
+    failures = tts.synthesize_sentences(
+        project,
+        tmp_path,
+        tmp_path / "source.wav",
+        progress=lambda message, *_args: messages.append(message),
+    )
+    hard = project.sentences[0]
+    assert failures == []
+    assert (hard.tts_attempt, hard.tts_file, hard.status) == (0, "hard-0.wav", "synthesized")
+    assert hard.tts_warning == "配音回听字错率 40%"
+    assert tts.RETRY_FAILED in messages
+
+
+def test_a_redo_that_could_not_be_listened_to_does_not_count_as_correct(
+    monkeypatch, tmp_path
+) -> None:
+    project = DubProject(
+        source={
+            "path": "source.wav",
+            "sha256": "0" * 64,
+            "duration_seconds": 10.0,
+            "sample_rate": 16000,
+            "channels": 1,
+        },
+        sentences=[
+            Sentence(id="hard", start_seconds=0, end_seconds=1, source_text="a", zh_text="请放松")
+        ],
+    )
+    project.settings.tts_asr_quality_check = True
+
+    def fake_backend(project, project_dir, source, force=False, sentence_ids=None, **kwargs):
+        sentence = project.sentences[0]
+        sentence.tts_file = f"hard-{sentence.tts_attempt}.wav"
+        _wav(project_dir / sentence.tts_file, 1.2)
+        return []
+
+    heard = iter([("配音回听字错率 40%", 0.4), (None, None)])
+    monkeypatch.setattr("asmr_dubber.tts_backends.synthesize_with_selected_backend", fake_backend)
+    monkeypatch.setattr("asmr_dubber.dub_qc.dub_asr_check", lambda *_args: next(heard))
+    tts.synthesize_sentences(project, tmp_path, tmp_path / "source.wav")
+    hard = project.sentences[0]
+    assert (hard.tts_file, hard.tts_warning) == ("hard-0.wav", "配音回听字错率 40%")
 
 
 def test_retry_attempt_changes_the_cache_key_only_after_a_retry() -> None:
@@ -396,3 +481,35 @@ def test_reference_is_fixed_only_before_the_first_dub(monkeypatch, tmp_path) -> 
         tmp_path,
         tmp_path / "s.wav",
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "language", "limit"),
+    [
+        ("请放松……", "zh", 4),
+        ("也帮你掏一掏", "zh", 4),
+        ("用嘴慢慢地呼气", "zh", 2),
+        ("Good night.", "en", 4),
+        ("Take a slow deep breath.", "en", 2),
+    ],
+)
+def test_short_lines_get_more_retries(text, language, limit) -> None:
+    assert tts._retry_limit(text, language) == limit
+
+
+@pytest.mark.parametrize(
+    ("expected", "heard", "accepted"),
+    [
+        ("请放松哦", "请放松。", True),
+        ("请放松哦", "请放松啊。", True),
+        ("请放松哦", "请放手。", False),
+        ("好哦", "哦。", False),
+        ("请放松哦", "", False),
+    ],
+)
+def test_a_soft_closing_particle_may_go_unheard(monkeypatch, expected, heard, accepted) -> None:
+    from asmr_dubber import dub_qc
+
+    monkeypatch.setattr(dub_qc, "transcribe_dub_clip", lambda *_args: heard)
+    warning, _cer = dub_qc.dub_asr_check(Path("x.wav"), expected, ProjectSettings())
+    assert (warning is None) is accepted

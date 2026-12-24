@@ -157,10 +157,7 @@ def test_windows_kotoba_reports_missing_cuda_runtime(monkeypatch) -> None:
         lambda: PlatformInfo("Windows", "AMD64", True, False, False),
     )
     monkeypatch.setattr("asmr_dubber.runtime_manager.detect_hardware", lambda: _hardware(cuda=True))
-    monkeypatch.setattr(
-        "asmr_dubber.runtime_manager.cuda_summary",
-        lambda: {"available": False},
-    )
+    monkeypatch.setattr("asmr_dubber.runtime_manager.has_cuda_torch", lambda: False)
     monkeypatch.setattr("asmr_dubber.runtime_manager._imports_available", lambda _backend: True)
 
     status = backend_status(ASR_BACKENDS["kotoba_whisper"])

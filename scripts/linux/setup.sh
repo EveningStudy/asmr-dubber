@@ -257,7 +257,7 @@ if [[ "$INSTALL_ADVANCED_MODELS" == 1 ]]; then
   # the fallback and the Models page can retry.
   setup_echo "正在准备 anime-whisper 日语识别模型（约 3 GB）..."
   if ! bash "$ROOT/scripts/linux/run-cli.sh" download-backend-models anime_whisper; then
-    setup_echo "提示：anime-whisper 未能下载，识别将先使用 Parakeet；可在“设备与模型”页重试。" >&2
+    setup_echo "提示：anime-whisper 未能下载，识别将先使用 Parakeet；可在“设置 → 模型”里重试。" >&2
   fi
 fi
 
@@ -281,7 +281,7 @@ fi
 
 setup_echo "正在执行环境检查..."
 if ! bash "$ROOT/scripts/linux/run-cli.sh" doctor --no-network; then
-  setup_echo "提示：核心程序已安装，但所选本地模型尚未全部可用；请在设置 → 设备与模型中查看。" >&2
+  setup_echo "提示：核心程序已安装，但所选本地模型尚未全部可用；请在“设置 → 模型”里查看。" >&2
 fi
 echo
 setup_echo "安装完成。运行 bash $ROOT/scripts/linux/run-ui.sh 启动界面。"

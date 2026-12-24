@@ -1,198 +1,160 @@
-import { $, state, api, esc, t, options, flushSaves, startTask, guard, projectBusy, notice, stopAllAudio } from './session.js';
+import { state, api, esc, t, icon, flushSaves, startTask, guard, projectBusy, projectTask } from './session.js';
 
-// Original-voice handling per sentence: Sentence.original_audio_enabled is null (auto),
-// true (keep the original) or false (replace / mute it).
-const ORIGINAL_CHOICES = [
-  ['自动', 'default'],
-  ['保留原声', 'on'],
-  ['替换掉原声', 'off'],
-];
-const ORIGINAL_VALUES = { default: null, on: true, off: false };
-const originalKey = (sentence) =>
-  sentence.original_audio_enabled === null || sentence.original_audio_enabled === undefined
-    ? 'default'
-    : sentence.original_audio_enabled
-      ? 'on'
-      : 'off';
+// Lines that never get a dub: sound effects, fillers, recognition noise.
+const SILENT = ['skipped_sound', 'skipped_filler', 'skipped_hallucination', 'skipped_tts'];
+export const isSilent = (sentence) => SILENT.includes(sentence.status);
+export const textOf = (sentence) => sentence.target_text ?? sentence.zh_text ?? '';
 
 // Residual-voice flag from the last replacement mix (an energy estimate, see replacement-report.json).
 export const residualFlag = (sentence) => state.project?.replacement_report?.[sentence.id] || null;
 export const dubWarning = (sentence) => (sentence.tts_file && sentence.tts_warning) || '';
 export const needsCheck = (sentence) =>
-  Boolean(sentence.enabled && (sentence.translation_warning || dubWarning(sentence) || residualFlag(sentence)));
-
-function flagsHTML(sentence) {
-  const warning = dubWarning(sentence),
-    flag = residualFlag(sentence),
-    busy = projectBusy() ? ' disabled' : '';
-  let html = '';
-  if (sentence.enabled && sentence.translation_warning) {
-    const overBudget = (sentence.translation_warning || '').includes('超出时长预算');
-    const compressBtn = overBudget
-      ? ` <button class="btn plain small" data-compress="${esc(sentence.id)}"${busy}>${t('压缩这一句')}</button>`
-      : '';
-    html += `<div class="flag warn" title="${esc(t(sentence.translation_warning))}"><b>⚠ ${t('译文可能有问题')}</b><small>${esc(t(sentence.translation_warning))}</small><button class="btn plain small" data-retranslate="${esc(sentence.id)}"${busy}>${t('重译这一句')}</button>${compressBtn}</div>`;
-  }
-  if (warning)
-    html += `<div class="flag bad" title="${esc(t(warning))}"><b>⚠ ${t('配音质检未通过')}</b><small>${esc(t(warning))}</small></div>`;
-  if (flag) {
-    const reasons = flag.reasons
-      .map((reason) => {
-        if (reason === 'residual_voice') {
-          return t('替换后残留的声音偏大（{db} dB）', { db: Number(flag.residual_db).toFixed(1) });
-        }
-        if (reason === 'residual_speech') {
-          return flag.recognized_residual
-            ? t('检测到残留原声语音：{text}', { text: flag.recognized_residual })
-            : t('检测到残留原声语音');
-        }
-        return t('区间外紧邻处有未被句子覆盖的人声（约 {seconds} 秒）', {
-          seconds: Math.max(flag.uncovered_before_seconds, flag.uncovered_after_seconds).toFixed(1),
-        });
-      })
-      .join('；');
-    html += `<div class="flag warn" title="${esc(reasons)}"><b>⚠ ${t('疑似残留原声')}</b><small>${esc(reasons)}</small><button class="btn plain small" data-keep-original="${esc(sentence.id)}"${busy}>${t('这一句改为保留原声')}</button></div>`;
-  }
-  return html;
-}
-
-// Cells of one sentence row that belong to the review features: original-voice choice,
-// dub redo button and the warning column.
-function candidatesHTML(sentence, disabled) {
-  const candidates = Array.isArray(sentence.tts_candidates) ? sentence.tts_candidates : [];
-  if (!candidates.length) return '';
-  const items = candidates
-    .map((take, index) => {
-      const active = Number(take.attempt) === Number(sentence.tts_attempt);
-      const duration = take.duration != null ? ` ${Number(take.duration).toFixed(1)} ${t('秒')}` : '';
-      const play = take.url
-        ? `<button class="play" data-play-url="${esc(take.url)}" aria-label="${t('试听候选 #{n}', { n: index + 1 })}">▶</button>`
-        : '';
-      const warn = take.warning
-        ? `<span class="dub-take-warn" title="${esc(t(take.warning))}">⚠</span>`
-        : '';
-      const action = active
-        ? `<span class="dub-take-active">${t('当前')}</span>`
-        : `<button class="btn plain small" data-take="${esc(sentence.id)}" data-attempt="${esc(String(take.attempt))}"${disabled}>${t('选用')}</button>`;
-      return `<div class="dub-take${active ? ' on' : ''}">${play}<span class="dub-take-meta">#${index + 1}${esc(duration)}</span>${warn}${action}</div>`;
-    })
-    .join('');
-  return `<div class="dub-candidates">${items}</div>`;
-}
-
-export function dubCell(sentence) {
-  const redo = projectBusy() ? ' disabled' : '';
-  const translated = sentence.target_text ?? sentence.zh_text ?? '';
-  const canCandidates = Boolean(sentence.enabled && translated.trim());
-  const candBtn = canCandidates
-    ? ` <button class="btn plain small dub-cand-btn" data-candidates="${esc(sentence.id)}" title="${t('生成多个候选配音')}"${redo}>+3</button>`
-    : '';
-  const candList = candidatesHTML(sentence, redo);
-  if (!sentence.tts_url) {
-    const label = sentence.error
-      ? `<span class="batch-error" title="${esc(sentence.error)}">${t('翻译或配音待重试')}</span>`
-      : t(sentence.enabled ? '未生成' : '不配音');
-    return `${label}${candBtn}${candList}`;
-  }
-  return `<button class="play" data-play="${esc(sentence.id)}" aria-label="${t('试听')}">▶</button>${Number(sentence.tts_duration_seconds || 0).toFixed(1)} ${t('秒')} <button class="play redo" data-regenerate="${esc(sentence.id)}" title="${t('重新生成这一句配音')}" aria-label="${t('重新生成这一句配音')}"${redo}>↻</button>${candBtn}${candList}`;
-}
-export function originalCell(sentence) {
-  const disabled = projectBusy() ? ' disabled' : '';
-  return `<select data-original aria-label="${t('原声处理')}"${disabled}>${options(ORIGINAL_CHOICES, originalKey(sentence))}</select>`;
-}
-export const flagsCell = flagsHTML;
-
-export function initializeReview({ save, render, getSelected }) {
-  Object.defineProperty(state, 'selectedSentence', { get: getSelected });
-  const find = (id) => state.project.sentences.find((s) => s.id === id);
-  async function reload() {
-    await flushSaves();
-    state.project = await api('projects/get', { project: state.project.manifest });
-    render();
-  }
-  const busy = () => {
-    if (projectBusy()) throw new Error(t('请等当前任务结束后再操作。'));
-  };
-  document.addEventListener(
-    'change',
-    guard(async (event) => {
-      const select = event.target.closest('select[data-original]');
-      if (!select) return;
-      busy();
-      const sentence = find(select.closest('tr').dataset.sentence);
-      sentence.original_audio_enabled = ORIGINAL_VALUES[select.value];
-      await save(sentence.id);
-      await reload();
-    }),
+  Boolean(
+    sentence.enabled &&
+      (sentence.translation_warning || sentence.error || dubWarning(sentence) || residualFlag(sentence)),
   );
+
+const tooLong = (sentence) => (sentence.translation_warning || '').includes('超出时长预算');
+function lengthText(sentence) {
+  const [, used, budget] = /译文 (\d+) 超出时长预算 (\d+)/.exec(sentence.translation_warning || '') || [];
+  if (!budget) return '';
+  return state.project.settings.tts_target_language === 'en'
+    ? t('译文 {used} 个音节，这段时间约能说 {budget} 个', { used, budget })
+    : t('译文 {used} 字，这段时间约能说 {budget} 字', { used, budget });
+}
+const DUB_PROBLEMS = [
+  ['回听', '可能读错'], ['几乎没有声音', '没有声音'], ['短太多', '可能漏字'], ['长太多', '可能多字'], ['削波', '有爆音'],
+];
+
+function working(sentence) {
+  const task = projectTask();
+  if (!task?.request.sentence_ids?.includes(sentence.id)) return '';
+  return task.kind === 'translate' ? '翻译中' : task.kind === 'synthesize' ? '配音中' : '';
+}
+
+// The few words at the end of a row: [text, tone, full explanation].
+export function stateOf(sentence) {
+  const busy = working(sentence);
+  if (busy) return [t(busy), 'muted'];
+  if (isSilent(sentence)) return ['', ''];
+  if (!sentence.enabled) return [t('不处理'), 'faint'];
+  if (sentence.status === 'translation_failed') return [t('翻译失败'), 'bad', sentence.error];
+  if (sentence.error) return [t('配音失败'), 'bad', sentence.error];
+  if (sentence.translation_warning)
+    return [t(tooLong(sentence) ? '译文偏长' : '译文待检查'), 'warn', sentence.translation_warning];
+  const warning = dubWarning(sentence);
+  if (warning) return [t(DUB_PROBLEMS.find(([part]) => warning.includes(part))?.[1] || '配音待检查'), 'warn', warning];
+  if (residualFlag(sentence)) return [t('疑似残留原声'), 'warn'];
+  if (sentence.script_review_note) return [t('台本待核对'), 'warn', sentence.script_review_note];
+  if (!sentence.tts_url) return ['', ''];
+  const timing = state.timing?.dubs.get(sentence.id);
+  if (timing?.overlap >= 0.1) return [t('重叠 {seconds} 秒', { seconds: timing.overlap.toFixed(1) }), 'warn'];
+  if (timing?.speed >= 1.05) return [t('加速 {speed} 倍', { speed: timing.speed.toFixed(1) }), timing.speed >= 1.3 ? 'warn' : 'muted'];
+  if (timing?.delay >= 0.1) return [t('顺延 {seconds} 秒', { seconds: timing.delay.toFixed(1) }), 'muted'];
+  return [`${Number(sentence.tts_duration_seconds || 0).toFixed(1)} ${t('秒')}`, 'faint'];
+}
+
+export function statusCell(sentence) {
+  const [text, tone, reason] = stateOf(sentence);
+  if (!text) return '';
+  const label = `<span class="${tone}"${reason ? ` title="${esc(t(reason))}"` : ''}>${esc(text)}</span>`;
+  return ['warn', 'bad'].includes(tone) ? `<button type="button" class="link" data-show-sentence>${label}</button>` : label;
+}
+
+function residualText(flag) {
+  return flag.reasons
+    .map((reason) => {
+      if (reason === 'residual_voice') return t('替换后残留的声音偏大（{db} dB）', { db: Number(flag.residual_db).toFixed(1) });
+      if (reason === 'residual_speech')
+        return flag.recognized_residual ? t('检测到残留原声语音：{text}', { text: flag.recognized_residual }) : t('检测到残留原声语音');
+      return t('这句前后约 {seconds} 秒的人声没有被任何句子覆盖', {
+        seconds: Math.max(flag.uncovered_before_seconds, flag.uncovered_after_seconds).toFixed(1),
+      });
+    })
+    .join('；');
+}
+
+// Every open question about a sentence with what can be done about it, for the side panel.
+export function problemsHTML(sentence) {
+  if (!sentence.enabled) return '';
+  const id = esc(sentence.id);
+  const off = projectBusy() ? ' disabled' : '';
+  const button = (action, label) => `<button type="button" class="btn small" data-${action}="${id}"${off}>${t(label)}</button>`;
+  const box = (text, ...buttons) => `<div class="problem">${esc(text)}${buttons.length ? `<div class="pair">${buttons.join('')}</div>` : ''}</div>`;
+  const parts = [];
+  if (sentence.error)
+    parts.push(box(t(sentence.error), button(sentence.status === 'translation_failed' || !textOf(sentence) ? 'retranslate' : 'regenerate', '重试')));
+  if (sentence.translation_warning)
+    parts.push(box(lengthText(sentence) || t(sentence.translation_warning), ...(tooLong(sentence) ? [button('compress', '缩短译文')] : []), button('retranslate', '重新翻译')));
+  if (dubWarning(sentence)) parts.push(box(t(dubWarning(sentence)), button('regenerate', '重新配音')));
+  const flag = residualFlag(sentence);
+  if (flag) parts.push(box(`${t('疑似残留原声')}：${residualText(flag)}`, button('keep-original', '这句保留原声')));
+  if (sentence.script_review_note) parts.push(box(t(sentence.script_review_note)));
+  return parts.join('');
+}
+
+// The kept versions of one dub, to compare by ear.
+export function takesHTML(sentence) {
+  const kept = Array.isArray(sentence.tts_candidates) ? sentence.tts_candidates : [];
+  const only = sentence.tts_url && { url: sentence.tts_url, duration: sentence.tts_duration_seconds };
+  const takes = kept.length || !only ? kept : [only];
+  const off = projectBusy() ? ' disabled' : '';
+  const rows = takes.map((take, index) => {
+    const active = Number(take.attempt) === Number(sentence.tts_attempt);
+    const seconds = take.duration != null ? `${Number(take.duration).toFixed(1)} ${t('秒')}` : '';
+    const name = kept.length ? t('第 {n} 版', { n: index + 1 }) : '';
+    const play = take.url
+      ? `<button type="button" class="btn quiet icon" data-play-url="${esc(take.url)}" aria-label="${t('试听配音')} ${esc(name)}">${icon('play')}</button>`
+      : '';
+    const action = !kept.length ? '' : active
+      ? `<span class="faint">${t('使用中')}</span>`
+      : `<button type="button" class="btn quiet small" data-take="${esc(sentence.id)}" data-attempt="${esc(String(take.attempt))}"${off}>${t('用这版')}</button>`;
+    return `<div class="dub-take">${play}<span class="grow">${esc(name)} <span class="faint num">${esc(seconds)}</span></span>${
+      take.warning ? `<span class="warn" title="${esc(t(take.warning))}">${t('待检查')}</span>` : ''
+    }${action}</div>`;
+  });
+  const more = sentence.enabled && textOf(sentence).trim();
+  return `<div class="takes">${rows.join('')}${more ? `<button type="button" class="btn small" data-candidates="${esc(sentence.id)}"${off}>${t('再配三版')}</button>` : ''}</div>`;
+}
+
+export function initializeReview({ save, render }) {
+  const find = (id) => state.project.sentences.find((s) => s.id === id);
+  const actions = {
+    keepOriginal: async (id) => {
+      find(id).original_audio_enabled = true;
+      await save(id);
+      await flushSaves();
+      state.project = await api('projects/get', { project: state.project.manifest });
+      render();
+    },
+    retranslate: async (id) => startTask('translate', { sentence_ids: [id] }),
+    compress: async (id) => startTask('translate', { sentence_ids: [id], compress: true }),
+    // The ordinary dubbing task, limited to this sentence and forced to make a new take.
+    regenerate: async (id) => {
+      const sentence = find(id);
+      await startTask('synthesize', { sentence_ids: [sentence.id], force: true });
+    },
+    candidates: async (id) => startTask('synthesize', { sentence_ids: [id], candidates: 3 }),
+    take: async (id, { attempt }) => {
+      await flushSaves();
+      state.project = await api('projects/take', {
+        project: state.project.manifest,
+        revision: state.project.revision,
+        sentence: id,
+        attempt: Number(attempt),
+      });
+      render();
+    },
+  };
   document.addEventListener(
     'click',
     guard(async (event) => {
-      const keep = event.target.closest('[data-keep-original]');
-      if (keep) {
-        busy();
-        find(keep.dataset.keepOriginal).original_audio_enabled = true;
-        await save(keep.dataset.keepOriginal);
-        await reload();
-        notice(t('这一句将保留原声。重新导出后生效。'));
-        return;
-      }
-      const again = event.target.closest('[data-retranslate]');
-      if (again) {
-        busy();
-        await startTask('translate', { sentence_ids: [again.dataset.retranslate] });
-        render();
-        notice(t('正在重译 {id}。', { id: again.dataset.retranslate }));
-        return;
-      }
-      const compress = event.target.closest('[data-compress]');
-      if (compress) {
-        busy();
-        await startTask('translate', { sentence_ids: [compress.dataset.compress], compress: true });
-        render();
-        notice(t('正在压缩 {id} 的译文。', { id: compress.dataset.compress }));
-        return;
-      }
-      const redo = event.target.closest('[data-regenerate]');
-      if (redo) {
-        busy();
-        const sentence = find(redo.dataset.regenerate);
-        // The ordinary dubbing task, limited to this sentence and forced to make a new take.
-        await startTask('synthesize', { sentence_ids: [sentence.id], force: true });
-        render();
-        notice(t('正在重新生成 {id} 的配音。', { id: sentence.id }));
-        return;
-      }
-      const playUrl = event.target.closest('[data-play-url]');
-      if (playUrl) {
-        stopAllAudio('dub');
-        $('#dubPlayer').src = playUrl.dataset.playUrl;
-        await $('#dubPlayer').play();
-        return;
-      }
-      const candBtn = event.target.closest('[data-candidates]');
-      if (candBtn) {
-        busy();
-        const sentence = find(candBtn.dataset.candidates);
-        await startTask('synthesize', { sentence_ids: [sentence.id], candidates: 3 });
-        render();
-        notice(t('正在为 {id} 生成候选配音。', { id: sentence.id }));
-        return;
-      }
-      const takeBtn = event.target.closest('[data-take]');
-      if (takeBtn) {
-        busy();
-        await flushSaves();
-        const { take, attempt } = takeBtn.dataset;
-        state.project = await api('projects/take', {
-          project: state.project.manifest,
-          revision: state.project.revision,
-          sentence: take,
-          attempt: Number(attempt),
-        });
-        render();
-        notice(t('已切换 {id} 的配音版本。', { id: take }));
-      }
+      const button = event.target.closest('[data-keep-original],[data-retranslate],[data-compress],[data-regenerate],[data-candidates],[data-take]');
+      if (!button) return;
+      if (projectBusy()) throw new Error(t('请等当前任务结束后再操作。'));
+      const name = Object.keys(actions).find((key) => key in button.dataset);
+      await actions[name](button.dataset[name], button.dataset);
+      render();
     }),
   );
 }

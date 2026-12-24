@@ -28,9 +28,9 @@ def default(p, en):
     v = p["default"]
     if isinstance(v, str) and len(v) > 160:
         return (
-            "Built-in template; see [PROMPTS](PROMPTS.md)"
+            "Built-in template; see [Built-in prompts](ARCHITECTURE.md#built-in-prompts)"
             if en
-            else "内置模板，见 [Prompt](PROMPTS.md)"
+            else "内置模板，见[内置提示词](ARCHITECTURE.md#内置提示词)"
         )
     return "`" + cell(v) + "`" if v != "" else ("Empty" if en else "空")
 
@@ -62,9 +62,10 @@ for en in (False, True):
     lines = [
         "English | [中文](../PARAMETERS.md)" if en else "中文 | [English](en/PARAMETERS.md)",
         "",
-        "[Documentation](INDEX.md) · [Configuration](CONFIGURATION.md)"
+        "[← Back to the README](../../README.en.md) · "
+        "[Where to change settings](USER_GUIDE.md#where-to-change-settings)"
         if en
-        else "[文档索引](INDEX.md) · [配置讲解](CONFIGURATION.md)",
+        else "[← 回到 README](../README.md) · [设置在哪里改](USER_GUIDE.md#设置在哪里改)",
         "",
         "# Complete parameter reference" if en else "# 完整参数参考",
         "",

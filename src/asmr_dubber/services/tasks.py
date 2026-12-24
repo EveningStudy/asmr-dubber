@@ -11,6 +11,7 @@ import uuid
 from ..app_logging import redact_sensitive
 from ..errors import InstallPausedError, OperationCancelledError, ProjectError, classify_error
 from ..platforms import portable_home
+from ..power import keep_awake
 from ..storage import atomic_write_text
 from ..task_control import CancellationToken, cancellation_scope, check_cancelled
 
@@ -179,6 +180,10 @@ class Tasks:
             with self.lock:
                 task = self.items[identifier]
                 kind = payload.get("kind")
+                if kind == "plan_stage" and task["kind"] != "batch":
+                    # Every step counts from zero; the last step's figures say nothing about it.
+                    # A queue counts its finished works instead.
+                    task.update(current=0, total=0)
                 if kind == "plan_stage":
                     # Which step of a work is running; keeps the reference prompt intact.
                     entry = task.setdefault("plans", {}).setdefault(payload["plan_id"], {})
@@ -213,7 +218,7 @@ class Tasks:
                 self.items[identifier]["status"] = "running"
                 self._save()
                 request = copy.deepcopy(self.items[identifier]["request"])
-            with cancellation_scope(token):
+            with cancellation_scope(token), keep_awake():
                 check_cancelled(token)
                 result = self.execute(request, report, token, reference)
                 check_cancelled(token)

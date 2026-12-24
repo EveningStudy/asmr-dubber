@@ -19,7 +19,7 @@ def test_english_localizes_saved_keys_model_details_and_sentence_controls():
         "原声开关（仅分离时）",
         "原声音量微调（dB）",
         "中文音量微调（dB）",
-        "已将 DeepSeek（推荐默认） 的 API Key 以便携式明文保存在程序目录中；"
+        "已将 DeepSeek（推荐） 的 API Key 以便携式明文保存在程序目录中；"
         "删除程序文件夹时会一并删除。",
         "当前服务尚未保存 API Key。",
         "IndexTTS2 已就绪：D:/AT01/indextts2.exe；模型目录：D:/AT01/checkpoints",

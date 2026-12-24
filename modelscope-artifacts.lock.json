@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "3.0.4",
+  "release": "3.1.0",
   "repository": "EveningStudyW/ASMR-Dubber-Portable-Mirror",
   "revision": "master",
   "artifacts": [
@@ -285,6 +285,18 @@
       "path": "artifacts/runtimes/cohere-transcribe-2/4d3c8dcf9064055d92f5ff36b6b5e25706cb79c0/transformers-5.28.0.dev0-py3-none-any.whl",
       "size": 15389017,
       "sha256": "32368abffa047defe97f316bb0f2324ed548e81796b7988bc778e0f95967e801"
+    },
+    {
+      "id": "llama-cpp-b13666-windows-x86_64-vulkan",
+      "path": "artifacts/runtimes/llama.cpp/b13666/llama-b13666-bin-win-vulkan-x64.zip",
+      "size": 31157500,
+      "sha256": "7a1719b223d23683241495c5af190db70bef311d61246f8b2c1f7e05f25b38ee"
+    },
+    {
+      "id": "llama-cpp-b13666-linux-x86_64-vulkan",
+      "path": "artifacts/runtimes/llama.cpp/b13666/llama-b13666-bin-ubuntu-vulkan-x64.tar.gz",
+      "size": 29495082,
+      "sha256": "ba2c43e41c0919a48eabd8b52e84ccbfdb0f6efe2a7244bda833dea9fb40ae7e"
     }
   ],
   "sidecar_verified_archives": [

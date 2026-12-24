@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal, cast
 
@@ -344,6 +346,40 @@ def reconcile_analyzed_project_script(
     }
 
 
+_KANA = re.compile(r"[\u3041-\u3096\u30a1-\u30fa]")
+
+
+def _keep_other_language(current: list[Sentence], imported: list[Sentence]) -> bool:
+    """Give timed lines the text the work already has in the other language.
+
+    Many works come with one subtitle file per language. Importing the second one must not
+    throw the first away, so every present line joins the imported line it overlaps most.
+    """
+
+    if any(line.source_text.strip() and line.zh_text.strip() for line in imported):
+        return False
+    imports_target = any(line.zh_text.strip() for line in imported)
+    field = "source_text" if imports_target else "zh_text"
+    # A corrected original makes its old translation doubtful; only a work that has
+    # nothing but a translation takes a new original without losing anything.
+    if not imports_target and any(line.source_text.strip() for line in current):
+        return False
+    texts: dict[int, list[str]] = {}
+    for line in current:
+        if not getattr(line, field).strip():
+            continue
+        overlaps = [
+            min(line.end_seconds, item.end_seconds) - max(line.start_seconds, item.start_seconds)
+            for item in imported
+        ]
+        best = max(range(len(overlaps)), key=overlaps.__getitem__, default=-1)
+        if best >= 0 and overlaps[best] > 0:
+            texts.setdefault(best, []).append(getattr(line, field).strip())
+    for index, parts in texts.items():
+        setattr(imported[index], field, " ".join(parts))
+    return bool(texts)
+
+
 @project_operation
 def import_project_transcript(
     project: DubProject,
@@ -373,10 +409,6 @@ def import_project_transcript(
     is_target_zh = script_language == "zh" and script_kind != "source"
     if is_target_zh and plain_timing == "qwen":
         raise ProjectError("中文纯台本不能使用 Qwen3 自动对齐，请选择按台词长度估算。")
-    if plain_timing == "script_review" and project.source_language == "zh" and is_target_zh:
-        raise ProjectError(
-            "当前项目已经是中文台本项目，不能再次运行源音频识别；请新建原始音频项目。"
-        )
     source = pipeline.verify_source(project_dir, project.source)
     parsed = pipeline.parse_transcript(
         duration_seconds=project.source.duration_seconds,
@@ -386,6 +418,14 @@ def import_project_transcript(
         role=role,
         use_embedded_timing=use_embedded_timing,
     )
+    if parsed.language == "zh" and script_kind == "source" and _KANA.search(parsed.source_text):
+        # The work counts as Chinese only because its translation was imported first.
+        parsed = replace(parsed, language="ja")
+    reviews_script = not parsed.timed and plain_timing == "script_review" and is_target_zh
+    if reviews_script and project.source_language == "zh":
+        raise ProjectError(
+            "当前项目已经是中文台本项目，不能再次运行源音频识别；请新建原始音频项目。"
+        )
     sentences = [sentence.model_copy(deep=True) for sentence in parsed.sentences]
     alignment_report: list[dict[str, object]] = []
     reconciliation_report: list[dict[str, object]] = []
@@ -445,16 +485,23 @@ def import_project_transcript(
         + "\n",
     )
 
+    source_language = project.source_language
+    joined = parsed.timed and _keep_other_language(project.sentences, sentences)
     project.sentences = sentences
     project.translation_language = project.settings.tts_target_language
     if project.settings.tts_target_language == "en" and is_target_zh:
         for sentence in project.sentences:
             sentence.zh_text = ""
     if not reconciled:
-        project.source_language = cast(SourceLanguage, parsed.language)
-        project.settings = pipeline.settings_for_source_language(
-            project.settings, project.source_language
+        # A translation joined to the original leaves the work in its original language.
+        project.source_language = (
+            source_language if joined and is_target_zh else cast(SourceLanguage, parsed.language)
         )
+        if not is_target_zh:
+            # A translation says nothing about the audio; keep the chosen recognition model.
+            project.settings = pipeline.settings_for_source_language(
+                project.settings, project.source_language
+            )
         language_name = pipeline.source_language_label(parsed.language)
         project.asr_language = f"{language_name} (imported {parsed.source_format})"
     else:

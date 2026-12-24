@@ -65,7 +65,7 @@ body:
     id: logs
     attributes:
       label: 诊断包与其他错误日志
-      description: 推荐在“设置 → 日志与诊断”导出已自动脱敏的日志，或在“批量”页失败作品旁导出诊断包（zip）并拖拽上传；不要包含密钥、音频内容或私人转写。
+      description: 推荐在“设置 → 日志”导出已自动脱敏的日志，或在失败的作品上点“⋯ → 导出诊断包”，把 zip 拖拽上传；不要包含密钥、音频内容或私人转写。
       render: text
   - type: checkboxes
     id: checks

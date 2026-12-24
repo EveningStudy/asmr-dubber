@@ -19,6 +19,7 @@ dist/
 projects/
 models/
 model-packs/*.zip
+model-packs/*.partial*
 model-packs/*.zip.sha256
 modelscope-upload/
 data/

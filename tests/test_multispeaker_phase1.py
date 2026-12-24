@@ -1,23 +1,20 @@
 from __future__ import annotations
 
-import base64
-import json
 import math
 import shutil
 import subprocess
 import threading
-from importlib.resources import files
 from pathlib import Path
 
 import httpx
 import numpy as np
 import pytest
 import soundfile as sf
+from frontend_node import FRONTEND, run_in_node
 
 from asmr_dubber import pipeline
 from asmr_dubber.diarization import diarize_sentences, stereo_pan_features
 from asmr_dubber.http_server import Server
-from asmr_dubber.localization import catalog
 from asmr_dubber.models import (
     AudioInfo,
     DubProject,
@@ -422,170 +419,68 @@ def test_http_api_speaker_profiles_targeted_invalidation_and_parameter_layout(
         thread.join(3)
 
 
-def test_frontend_multispeaker_columns_filter_step3_and_translations() -> None:
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("Node is required")
-    frontend = files("asmr_dubber").joinpath("frontend")
-    html = frontend.joinpath("index.html").read_text(encoding="utf-8")
+def test_frontend_multispeaker_columns_filter_step3_and_translations(tmp_path) -> None:
+    html = FRONTEND.joinpath("index.html").read_text(encoding="utf-8")
     assert 'id="speakerFilter"' in html
     assert 'id="batchSpeakerBtn"' in html
     assert 'id="speakerVoicesSection"' in html
     thead = html.split("<thead>", 1)[1].split("</thead>", 1)[0]
     assert thead.index("说话人") < thead.index("原文")
 
-    def data_uri(source: str) -> str:
-        return "data:text/javascript;base64," + base64.b64encode(source.encode("utf-8")).decode()
-
-    session_uri = data_uri(frontend.joinpath("session.js").read_text(encoding="utf-8"))
-    review_uri = data_uri(
-        frontend.joinpath("project_review.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-    )
-    wave_uri = data_uri(
-        frontend.joinpath("waveform_bar.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-    )
-    revise_uri = data_uri(
-        frontend.joinpath("project_revise.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-        .replace("'./project_review.js'", json.dumps(review_uri))
-    )
-    editor_uri = data_uri(
-        frontend.joinpath("sentence_editor.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-        .replace("'./project_review.js'", json.dumps(review_uri))
-        .replace("'./waveform_bar.js'", json.dumps(wave_uri))
-    )
-    voices_uri = data_uri(
-        frontend.joinpath("speaker_voices.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-        .replace("'./sentence_editor.js'", json.dumps(editor_uri))
-    )
-
-    locales = catalog()
-    script = f"""
-const dom = new Map();
-function el(id) {{
-  if (!dom.has(id)) {{
-    dom.set(id, {{
-      id, innerHTML: '', textContent: '', hidden: false, disabled: false, value: 'all',
-      scrollTop: 0, clientHeight: 480,
-      addEventListener() {{}}, classList: {{ contains: () => false }},
-    }});
-  }}
-  return dom.get(id);
-}}
-el('#search').value = '';
-globalThis.window = {{ devicePixelRatio: 1, getSelection: () => null }};
-globalThis.requestAnimationFrame = (fn) => fn();
-globalThis.document = {{
-  documentElement: {{ lang: 'zh-CN' }},
-  querySelector: (sel) => el(sel),
-  querySelectorAll: () => [],
-  getElementById: (id) => el('#' + id),
-  addEventListener() {{}},
-}};
-const {{ state, t }} = await import({json.dumps(session_uri)});
-const {{ matchesRowFilter }} = await import({json.dumps(revise_uri)});
-const editor = await import({json.dumps(editor_uri)});
-const voices = await import({json.dumps(voices_uri)});
-
-state.boot = {{
-  labels: {{}},
-  locales: {json.dumps(locales, ensure_ascii=False)},
-  choices: {{ tts: {{ indextts2: {{ reference: true }}, edge_tts: {{ reference: false }} }} }},
-}};
-const sentences = [
-  {{
-    id: 's000001', enabled: true, speaker_id: 'S01', start_seconds: 0, end_seconds: 1,
-    source_text: 'A', target_text: '甲', zh_text: '甲', original_audio_enabled: null,
-    original_audio_gain_db: 0, chinese_audio_enabled: true, chinese_audio_gain_db: 0,
-  }},
-  {{
-    id: 's000002', enabled: true, speaker_id: 'S02', start_seconds: 1, end_seconds: 2,
-    source_text: 'B', target_text: '乙', zh_text: '乙', original_audio_enabled: null,
-    original_audio_gain_db: 0, chinese_audio_enabled: true, chinese_audio_gain_db: 0,
-  }},
-  {{
-    id: 's000003', enabled: true, speaker_id: null, start_seconds: 2, end_seconds: 3,
-    source_text: 'C', target_text: '丙', zh_text: '丙', original_audio_enabled: null,
-    original_audio_gain_db: 0, chinese_audio_enabled: true, chinese_audio_gain_db: 0,
-  }},
-];
-state.project = {{
-  source_language: 'ja',
-  source: {{ duration_seconds: 5 }},
-  settings: {{ tts_backend: 'indextts2', asr_diarize_speakers: true }},
-  speaker_references: {{}},
+    run_in_node(
+        tmp_path,
+        """
+const { matchesRowFilter } = await load('project_revise.js');
+const editor = await load('sentence_editor.js');
+const voices = await load('speaker_voices.js');
+state.boot.choices.tts = { indextts2: { reference: true }, edge_tts: { reference: false } };
+state.picked = new Set();
+state.filter = 'all';
+const sentences = [line(1, { speaker_id: 'S01' }), line(2, { speaker_id: 'S02' }), line(3)];
+state.project = {
+  source_language: 'ja', source: { duration_seconds: 9 }, speaker_references: {}, sentences,
+  settings: { tts_backend: 'indextts2', asr_diarize_speakers: true },
   speaker_profiles: [
-    {{
-      speaker_id: 'S01', sentence_count: 1, mode: 'auto',
-      sentence_id: 's000001', auto_sentence_id: 's000001', audio_url: null,
-    }},
-    {{
-      speaker_id: 'S02', sentence_count: 1, mode: 'external',
-      audio_name: 's2.wav', audio_url: '/media/abc',
-    }},
+    { speaker_id: 'S01', mode: 'auto', sentence_id: 's000001', auto_sentence_id: 's000001' },
+    { speaker_id: 'S02', mode: 'external', audio_name: 's2.wav', audio_url: '/media/abc' },
   ],
-  sentences,
-}};
-editor.renderVirtualRows(sentences, 's000001', {{ force: true }});
-const rowsHtml = el('#rows').innerHTML;
-if (
-  !rowsHtml.includes('data-row-field="speaker_id"') ||
-  !rowsHtml.includes('value="S02" selected')
-) {{
-  throw new Error('Missing inline speaker selector in table rows: ' + rowsHtml);
-}}
+};
+editor.renderVirtualRows(sentences, 's000001', { force: true });
+const rows = el('#rows').innerHTML;
+check(rows.includes('data-row-field="speaker_id"') && rows.includes('value="S02" selected'), rows);
 
+const shown = () => sentences.filter(matchesRowFilter).map((s) => s.id);
 state.speakerFilter = 'S02';
-if (
-  matchesRowFilter(sentences[0]) ||
-  !matchesRowFilter(sentences[1]) ||
-  matchesRowFilter(sentences[2])
-) {{
-  throw new Error('Speaker filter S02 failed');
-}}
+same(shown(), ['s000002']);
 state.speakerFilter = '__none__';
-if (matchesRowFilter(sentences[0]) || !matchesRowFilter(sentences[2])) {{
-  throw new Error('Speaker filter __none__ failed');
-}}
+same(shown(), ['s000003']);
 state.speakerFilter = 'all';
 
 voices.renderSpeakerFilter(state.project);
-if (el('#speakerFilter').hidden || el('#batchSpeakerBtn').hidden) {{
-  throw new Error('Speaker toolbar controls should be visible');
-}}
+check(!el('#speakerFilter').hidden && !el('#batchSpeakerBtn').hidden, 'the controls are shown');
+const choices = [...el('#speakerFilter').innerHTML.matchAll(/value="([^"]*)"/g)].map((m) => m[1]);
+same(choices, ['all', 'S01', 'S02', '__none__']);
 voices.renderSpeakerVoices(state.project);
-const spkHtml = el('#speakerVoicesSection').innerHTML;
-if (!spkHtml.includes('data-spk-edit="S01"') || !spkHtml.includes('data-spk-reset="S02"')) {{
-  throw new Error('Step 3 speaker panel missing expected buttons: ' + spkHtml);
-}}
+const panel = el('#speakerVoicesSection').innerHTML;
+check(panel.includes('data-spk-edit="S01"') && panel.includes('data-spk-reset="S02"'), panel);
+check(!panel.includes('data-spk-reset="S01"'), 'an automatic voice has nothing to reset');
+
+// One voice for everybody needs no speaker controls at all.
+const settings = { tts_backend: 'indextts2' };
+const plain = { ...state.project, sentences: [line(1)], speaker_profiles: [], settings };
+voices.renderSpeakerFilter(plain);
+voices.renderSpeakerVoices(plain);
+check(el('#speakerFilter').hidden && el('#speakerVoicesSection').hidden, 'hidden without speakers');
 
 state.language = 'en';
-const dialogTitle = t('S01 的参考音色');
-if (dialogTitle !== 'Voice reference for S01') {{
-  throw new Error('Expected English template translation, got: ' + dialogTitle);
-}}
-"""
-    res = subprocess.run(
-        [node, "--input-type=module", "-"],
-        input=script,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
+same(t('{speaker} 的参考声音', { speaker: 'S01' }), 'Reference voice for S01');
+""",
     )
-    assert res.returncode == 0, res.stderr
 
+    node = shutil.which("node")
     # Verify focusout ignores <select data-row-field="speaker_id"> so blurring between
     # speaker dropdowns never reads option concatenation textContent ("—S01S02+ 新增…").
-    projects_js = frontend.joinpath("projects.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+    projects_js = FRONTEND.joinpath("projects.js").read_text(encoding="utf-8").replace("\r\n", "\n")
     assert "if (!key || !['source_text', 'zh_text'].includes(key)) return;" in projects_js
     assert "if (!key || ['source_text', 'zh_text'].includes(key)) return;" in projects_js
     focusout_block = projects_js.split("  document.addEventListener(\n    'focusout',", 1)[1].split(

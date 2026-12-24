@@ -1,7 +1,5 @@
-import { $, $$, state, api, t, guard, esc, startTask } from './session.js';
+import { $, state, api, t, guard, esc, clock, dialog, projectBusy, startTask } from './session.js';
 import { initializeRevise, renderProposals } from './project_revise.js';
-
-const SKIPPED = new Set(['skipped_sound', 'skipped_filler']);
 
 export function renderTranslationPanels(project) {
   renderRecovery(project);
@@ -10,108 +8,75 @@ export function renderTranslationPanels(project) {
   renderBackup(project);
 }
 
-export function initializeTranslateAll(dialog, field, getSelected) {
-  initializeRevise(getSelected);
-  $('#translateAll').onclick = guard(() =>
-    dialog(
-      '全部重新翻译',
-      `<p>${t('现有译文会逐句被新的翻译替换，替换前会自动保存一份备份，可以随时恢复。已生成的配音需要重做。')}</p>${field('也覆盖我手动改过的句子', '<input type="checkbox" id="overwriteEdited">')}`,
-      '重新翻译',
-      () => startTask('translate', { force: true, overwrite_edited: $('#overwriteEdited').checked }),
-    ),
-  );
-}
+const located = (s, text) =>
+  `<li><button type="button" class="link num" data-locate="${esc(s.id)}">${clock(s.start_seconds)}</button><span>${esc(text)}</span></li>`;
 
+// Only what still needs a decision: failed lines, and translations too long for their place.
 export function renderTranslationResult(project) {
   const box = $('#translationResult');
   const failed = project.sentences.filter((s) => s.enabled && s.status === 'translation_failed');
-  const skipped = project.sentences.filter(
-    (s) => SKIPPED.has(s.status) || (!s.enabled && s.status === 'translation_failed'),
-  );
-  const done = project.sentences.filter(
-    (s) => s.enabled && s.target_text && !['translation_failed', 'skipped_sound'].includes(s.status),
-  ).length;
   const tooLong = project.sentences.filter(
     (s) => s.enabled && s.target_text && (s.translation_warning || '').includes('超出时长预算'),
   );
-  box.hidden = !(done || skipped.length || failed.length || tooLong.length);
+  box.hidden = !failed.length && !tooLong.length;
   if (box.hidden) return;
-  const failures = failed
-    .slice(0, 30)
-    .map(
-      (s) =>
-        `<li><button class="btn plain small" data-locate="${esc(s.id)}">${esc(s.id)}</button><span class="why">${esc(s.error || '')}</span></li>`,
-    )
-    .join('');
-  const skippedList = skipped
-    .slice(0, 30)
-    .map((s) => `<li><button class="btn plain small" data-locate="${esc(s.id)}">${esc(s.id)}</button><span>${esc(s.source_text)}</span></li>`)
-    .join('');
+  const off = projectBusy() ? ' disabled' : '';
+  box.className = 'result';
   box.innerHTML =
-    `<div class="t">${t('翻译结果')}</div>` +
-    `<p class="stat">${t('成功 {done} 句，跳过 {skipped} 句，失败 {failed} 句。', { done, skipped: skipped.length, failed: failed.length })}</p>` +
-    (tooLong.length
-      ? `<div class="actions"><button class="btn" id="compressTooLong">${t('一键压缩过长译文（{count} 句）', { count: tooLong.length })}</button></div>`
-      : '') +
     (failed.length
-      ? `<p class="stat">${t('失败的句子，点编号可在表格里定位。')}</p><ul>${failures}</ul><div class="actions"><button class="btn" data-task="translate">${t('只重试失败句')}</button><button class="btn plain" id="disableFailed">${t('把这些句子设为不配音')}</button></div>`
+      ? `<h3 class="bad">${t('{count} 句翻译失败', { count: failed.length })}</h3><ul>${failed.slice(0, 30).map((s) => located(s, s.error || '')).join('')}</ul><div class="pair"><button type="button" class="btn" data-task="translate"${off}>${t('重试')}</button><button type="button" class="btn" id="disableFailed"${off}>${t('不处理这些句子')}</button></div>`
       : '') +
-    (skipped.length
-      ? `<details><summary>${t('跳过的句子（{count}）', { count: skipped.length })}</summary><ul>${skippedList}</ul></details>`
+    (tooLong.length
+      ? `<h3 class="warn">${t('{count} 句译文偏长', { count: tooLong.length })}</h3><ul>${tooLong.slice(0, 30).map((s) => located(s, s.target_text)).join('')}</ul><button type="button" class="btn wide" id="compressTooLong"${off}>${t('全部缩短')}</button>`
       : '');
-  const running = state.tasks.some(
-    (task) => task.request.project === project.manifest && ['queued', 'running', 'cancelling'].includes(task.status),
-  );
-  box.querySelectorAll('[data-task], #compressTooLong').forEach((button) => {
-    button.toggleAttribute('disabled', running);
-  });
 }
 
 export function renderBackup(project) {
   const backup = project.translation_backup;
   $('#restoreBackup').hidden = !backup;
-  if (backup) $('#restoreBackup').textContent = t('恢复上一版译文（{count} 句）', { count: backup.count });
+  if (backup) $('#restoreBackup').textContent = t('恢复上一版译文');
 }
 
 export function renderRecovery(project) {
   const count = (project.recoverable_translations || []).length;
   $('#restoreTranslations').hidden = !count;
-  $('#restoreTranslations').textContent = t('恢复误跳过的句子（{count}）', {count});
+  $('#restoreTranslations').textContent = t('恢复误跳过的 {count} 句', { count });
 }
 
-export function initializeRecovery(saveRows, renderProject, dialog) {
+export function initializeTranslation({ saveRows, renderProject, selection }) {
+  initializeRevise(selection);
   $('#restoreBackup').onclick = guard(() =>
-    dialog('恢复译文备份', `<p>${t('译文会回到最近一次重新翻译之前的版本。')}</p>`, '恢复', () =>
-      startTask('restore_translations'),
+    dialog(
+      '恢复上一版译文',
+      `<p>${t('回到上次全部重新翻译之前的 {count} 句译文。', { count: state.project.translation_backup.count })}</p>`,
+      '恢复',
+      () => startTask('restore_translations'),
     ),
   );
   document.addEventListener('click', (event) => {
     const target = event.target.closest('[data-locate]');
     if (target) window.dispatchEvent(new CustomEvent('locate-sentence', { detail: target.dataset.locate }));
   });
+  const changeAndReload = async (change) => {
+    state.project.sentences.forEach(change);
+    await saveRows();
+    state.project = await api('projects/get', { project: state.project.manifest });
+    renderProject();
+  };
   $('#translationResult').addEventListener(
     'click',
     guard(async (event) => {
-      if (event.target.closest('#compressTooLong')) {
-        await startTask('translate', { compress: true });
-        return;
-      }
-      if (!event.target.closest('#disableFailed')) return;
-      state.project.sentences.forEach((sentence) => {
-        if (sentence.enabled && sentence.status === 'translation_failed') sentence.enabled = false;
-      });
-      await saveRows();
-      state.project = await api('projects/get', { project: state.project.manifest });
-      renderProject();
+      if (event.target.closest('#compressTooLong')) await startTask('translate', { compress: true });
+      if (event.target.closest('#disableFailed'))
+        await changeAndReload((sentence) => {
+          if (sentence.enabled && sentence.status === 'translation_failed') sentence.enabled = false;
+        });
     }),
   );
   $('#restoreTranslations').onclick = guard(async () => {
     const ids = new Set(state.project.recoverable_translations || []);
-    state.project.sentences.forEach(sentence => {
+    await changeAndReload((sentence) => {
       if (ids.has(sentence.id)) sentence.enabled = true;
     });
-    await saveRows();
-    state.project = await api('projects/get', {project: state.project.manifest});
-    renderProject();
   });
 }

@@ -109,6 +109,7 @@ def test_w27_hand_written_old_manifest_opens_translates_mixes_without_forced_res
             tts_fit_source_duration=False,
             tts_dual_voice_anchor=False,
             tts_spoken_normalization=False,
+            tts_index_emo_alpha=0.5,
         ),
         sentences=[
             Sentence(

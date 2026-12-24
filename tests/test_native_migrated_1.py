@@ -326,7 +326,8 @@ def test_sentence_table_uses_bounded_native_editor(app):
     editor = FRONTEND.joinpath("sentence_editor.js").read_text(encoding="utf-8")
     assert ".slice(startIdx, endIdx)" in editor
     assert "contenteditable" in editor
-    assert 'data-row-field="enabled"' in editor
+    panel = FRONTEND.joinpath("sentence_panel.js").read_text(encoding="utf-8")
+    assert "toggle('enabled', sentence.enabled)" in panel
     assert "table-layout: fixed" in FRONTEND.joinpath("styles.css").read_text(encoding="utf-8")
 
 
@@ -346,9 +347,8 @@ def test_sentence_table_does_not_send_whole_table_on_cell_edit(app, tmp_path):
 def test_review_feature_and_result_panel_have_explicit_experimental_warning(app):
     html = FRONTEND.joinpath("index.html").read_text(encoding="utf-8")
     dialogs = FRONTEND.joinpath("project_dialogs.js").read_text(encoding="utf-8")
-    assert "实验性，效果可能不如单模型" in html
-    assert "实验性，效果可能不如单模型" in dialogs
-    assert "普通单模型识别不需要使用" in dialogs
+    assert "多模型复核（实验）" in html
+    assert "多模型复核（实验）" in dialogs
 
 
 def test_backend_usage_distinguishes_current_project_from_pending_form(app, tmp_path):
@@ -386,9 +386,10 @@ def test_ui_uses_accessible_fonts_focus_and_chinese_profiles(app):
     assert '"Segoe UI"' in css and '"Microsoft YaHei UI"' in css
     assert ":focus-visible" in css
     assert "@media (max-width: 760px)" in css
-    assert ".work" in css and ".sidebar" in css
+    assert ".sheet" in css and ".side" in css
     html = FRONTEND.joinpath("index.html").read_text(encoding="utf-8")
-    assert 'data-language="zh"' in html and 'data-language="en"' in html
+    # The interface language is the first of the ordinary settings.
+    assert 'data-panels="general" data-keys="ui_language,ui_theme,' in html
 
 
 def test_vad_choices_hide_uninstalled_or_backend_irrelevant_modes(monkeypatch):

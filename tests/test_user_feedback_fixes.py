@@ -414,12 +414,11 @@ def test_indextts_global_oom_init_failure_does_not_mark_every_sentence(
 def test_home_projects_folder_button_and_capped_error_toast() -> None:
     html = (ROOT / "src/asmr_dubber/frontend/index.html").read_text(encoding="utf-8")
     css = (ROOT / "src/asmr_dubber/frontend/styles.css").read_text(encoding="utf-8")
-    projects_js = (ROOT / "src/asmr_dubber/frontend/projects.js").read_text(encoding="utf-8")
+    new_work_js = (ROOT / "src/asmr_dubber/frontend/new_work.js").read_text(encoding="utf-8")
     app_js = (ROOT / "src/asmr_dubber/frontend/app.js").read_text(encoding="utf-8")
 
     assert 'id="openProjectsFolder"' in html
-    assert "直接删除对应项目文件夹即可删除整个项目" in html
-    assert "storage/open" in projects_js and "'projects'" in projects_js
+    assert "storage/open" in new_work_js and "'projects'" in new_work_js
     assert "max-height: min(40vh, 320px)" in css and "overflow-y: auto" in css
 
     node = shutil.which("node")

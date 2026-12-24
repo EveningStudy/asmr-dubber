@@ -1,6 +1,6 @@
 中文 | [English](en/MODELSCOPE_UPLOADS.md)
 
-[文档索引](INDEX.md) · [README](../README.md)
+[← 回到 README](../README.md)
 
 # ModelScope 制品维护
 
@@ -56,6 +56,8 @@ API Token 只用于上传或访问私有仓库。不要把 Token 写进仓库、
 | `artifacts/runtimes/crispasr/v0.8.21/crispasr-windows-x86_64-cuda.zip` | 691,366,170 | `d7db946f4b73fa0fbf3a3e27d63a994eee51a90138384813d35f7863a59aeba3` |
 | `artifacts/runtimes/crispasr/v0.8.21/crispasr-linux-x86_64.tar.gz` | 23,042,489 | `55d48357052c6d9376ad6548c877f9fb1e0a79728ae5e24dfc84b29405d22434` |
 | `artifacts/runtimes/crispasr/v0.8.21/crispasr-linux-x86_64-cuda13.tar.gz` | 212,863,648 | `883edc02ed3666af9e76b26ca29e2fc5db0ce48f97e4b0ef575d482a3619c74d` |
+| `artifacts/runtimes/llama.cpp/b13666/llama-b13666-bin-win-vulkan-x64.zip` | 31,157,500 | `7a1719b223d23683241495c5af190db70bef311d61246f8b2c1f7e05f25b38ee` |
+| `artifacts/runtimes/llama.cpp/b13666/llama-b13666-bin-ubuntu-vulkan-x64.tar.gz` | 29,495,082 | `ba2c43e41c0919a48eabd8b52e84ccbfdb0f6efe2a7244bda833dea9fb40ae7e` |
 | `artifacts/runtimes/ffmpeg/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip` | 70,830,663 | `96d669b9e33133fba1365c74a8b1d79b26b7245e88fe7d6d3ec198dfab649b4a` |
 | `artifacts/runtimes/ffmpeg/btbn-checksums.sha256` | 5,296 | `1305cfe1375c3a54e3bff0383db0a305373aa89771ca1cb74db22f4712d68a9e` |
 | `artifacts/models/parakeet/parakeet-ctc-1.1b-ja-f16.gguf` | 2,134,533,952 | `34dd3128275c9bca2b4296f53c5f831feb258fcf3fdd28c29c0dc2d2f7d5ede7` |

@@ -61,14 +61,14 @@ def explain_runtime_error(message: str) -> str:
         if code in _STATUS:
             return (
                 f"{message}\n诊断（0x{code:08X}）：{_STATUS[code]}"
-                "\n请到“设置 → 日志与诊断”点“检查运行环境”。不会自动安装或重跑任务。"
+                "\n请到“设置 → 日志”检查运行环境。不会自动安装或重跑任务。"
             )
     if any(
         word in message.lower()
         for word in ("dll load failed", "winerror 126", "winerror 127", "no module named")
     ):
         return (
-            message + "\n运行依赖未能加载。请到“设置 → 日志与诊断”点“检查运行环境”，"
+            message + "\n运行依赖未能加载。请到“设置 → 日志”检查运行环境，"
             "它会列出缺失的包或 DLL；不要从陌生网站下载 DLL。"
         )
     return message

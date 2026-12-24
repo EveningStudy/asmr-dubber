@@ -1,42 +1,45 @@
-import { api, esc, t, dialog, startTask, notice } from './session.js';
+import { api, esc, t, dialog, startTask, settingsLink } from './session.js';
 
-const marks = { ok: '✓', warn: '!', fail: '✗', skip: '–' };
-const colors = { ok: '#16733d', warn: '#8a5a00', fail: '#b3261e', skip: 'inherit' };
+const tones = { warn: 'warn', fail: 'bad' };
 
-function checksHTML(checks) {
-  return `<div class="card">${checks
-    .filter((check) => check.status !== 'skip')
+// Only what needs a decision; checks that passed are not worth reading.
+const checksHTML = (checks) =>
+  checks
+    .filter((check) => check.status in tones)
     .map(
       (check) =>
-        `<div class="row" data-preflight="${esc(check.status)}"><span style="color:${colors[check.status]};font-weight:700;width:1.5em">${marks[check.status]}</span><div class="grow"><div class="t">${esc(t(check.title))}</div><div class="d">${esc(t(check.message))}</div></div></div>`,
+        `<div class="item" data-preflight="${esc(check.status)}"><span class="fl">${esc(t(check.title))}</span><span class="grow ${tones[check.status] || 'muted'}">${esc(t(check.message))}</span>${settingsLink(check.message)}</div>`,
     )
-    .join('')}</div>`;
-}
+    .join('');
 
-// Starts the queue only when the checks pass; a warning asks first, a failure explains.
-export async function startBatchChecked() {
-  const result = await api('batch/preflight');
+// Starts the works that are not finished, and only when the checks pass; a warning asks first, a failure explains.
+export async function startBatchChecked(plans) {
+  const result = await api('batch/preflight', { plans });
   if (!result.ok) {
-    dialog('开始前检查未通过', `<p>${t('下面标 ✗ 的问题需要先解决，这次没有处理任何文件。')}</p>${checksHTML(result.checks)}`, '', null);
+    dialog('还不能开始', checksHTML(result.checks), '', null);
     return false;
   }
   if (result.checks.some((check) => check.status === 'warn')) {
-    dialog('开始前提醒', `<p>${t('下面标 ! 的情况不会阻止处理，但可能让它更慢或更紧张。')}</p>${checksHTML(result.checks)}`, '仍然开始', () =>
-      startTask('batch', {}, false),
-    );
+    dialog('开始前检查', checksHTML(result.checks), '仍然开始', () => startTask('batch', { plans }, false));
     return false;
   }
-  await startTask('batch', {}, false);
+  await startTask('batch', { plans }, false);
   return true;
 }
 
 export async function exportDiagnostics(identifier = '') {
   const result = await api('batch/diagnostics', { identifier });
-  const link = document.createElement('a');
-  link.href = result.url;
-  link.download = 'ASMR-Dubber-diagnostics.zip';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  notice('诊断包已生成，不含 API Key；日志里有本机路径，发给别人前看一眼。');
+  dialog(
+    '导出诊断包',
+    `<p>${t('日志里有本机路径，不含 API Key。')}</p>`,
+    '保存',
+    async () => {
+      const link = document.createElement('a');
+      link.href = result.url;
+      link.download = 'ASMR-Dubber-diagnostics.zip';
+      document.body.append(link);
+      link.click();
+      link.remove();
+    },
+  );
 }

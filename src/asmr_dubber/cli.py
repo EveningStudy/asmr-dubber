@@ -493,7 +493,10 @@ def set_timing_command(
         str | None,
         typer.Option(
             "--mode",
-            help="fit-window=冲突时自动加速；sequential=上一句结束后再播放下一句",
+            help=(
+                "fit-then-shift=先自动加速，放不下再顺延（默认）；fit-window=冲突时自动加速；"
+                "sequential=上一句结束后再播放下一句"
+            ),
         ),
     ] = None,
 ) -> None:
@@ -501,18 +504,17 @@ def set_timing_command(
     try:
         if offset_ms is None and max_speed is None and mode is None:
             raise ValueError("请至少提供 --offset-ms、--max-speed 或 --mode。")
-        if mode is not None and mode not in {"fit-window", "fit_window", "sequential"}:
-            raise ValueError("--mode 只能是 fit-window 或 sequential。")
+        timing_mode = mode.replace("-", "_") if mode is not None else None
+        if timing_mode not in {None, "fit_then_shift", "fit_window", "sequential"}:
+            raise ValueError("--mode 只能是 fit-then-shift、fit-window 或 sequential。")
         project, directory = reload_project(project_path)
         settings = project.settings.model_dump()
         if offset_ms is not None:
             settings["chinese_dubbing_offset_ms"] = offset_ms
         if max_speed is not None:
             settings["chinese_max_auto_speed"] = max_speed
-        if mode is not None:
-            settings["chinese_dubbing_timing_mode"] = (
-                "fit_window" if mode in {"fit-window", "fit_window"} else "sequential"
-            )
+        if timing_mode is not None:
+            settings["chinese_dubbing_timing_mode"] = timing_mode
         project.settings = ProjectSettings.model_validate(settings)
         from .lifecycle import invalidate_outputs
 
@@ -521,14 +523,15 @@ def set_timing_command(
         export_transcript(project, directory)
     except (AsmrDubberError, ValueError) as exc:
         _fail(exc)
+    speed = f"最大自动加速 {project.settings.chinese_max_auto_speed:g}×"
+    behaviour = {
+        "fit_then_shift": f"{speed}，放不下再顺延。",
+        "fit_window": f"{speed}。",
+        "sequential": "上一句结束后再播放下一句，不自动加速。",
+    }[project.settings.chinese_dubbing_timing_mode]
     console.print(
         "中文配音排程已更新："
-        f"整体偏移 {project.settings.chinese_dubbing_offset_ms:+d} ms，"
-        + (
-            f"最大自动加速 {project.settings.chinese_max_auto_speed:g}×。"
-            if project.settings.chinese_dubbing_timing_mode == "fit_window"
-            else "上一句结束后再播放下一句，不自动加速。"
-        )
+        f"整体偏移 {project.settings.chinese_dubbing_offset_ms:+d} ms，{behaviour}"
     )
     if project.settings.subtitle_timeline == "dubbing":
         console.print("旧配音时间轴字幕已失效；请运行 subtitles 重新生成字幕。")
@@ -619,8 +622,8 @@ def doctor_command(
         key_state = "未设置（请前往 UI 设置页）"
     table.add_row("翻译服务", provider_label)
     table.add_row("翻译密钥", key_state)
-    if no_network:
-        table.add_row("翻译服务网络", "已跳过")
+    if no_network or provider == "local_llm":
+        table.add_row("翻译服务网络", "已跳过" if no_network else "不需要")
     else:
         try:
             import httpx

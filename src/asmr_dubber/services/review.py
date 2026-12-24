@@ -29,7 +29,7 @@ from .project_records import ProjectView, apply_table, view
 def _report(directory: Path) -> dict[str, Any]:
     path = directory / "analysis/asr_review.json"
     if not path.is_file():
-        raise ProjectError("尚无音频片段复核结果。请启用多模型复核后运行 ASR，或点击重试复核。")
+        raise ProjectError("还没有复核结果")
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != REVIEW_VERSION:
         raise ProjectError("这是旧版交叉校对报告，请运行新的音频片段复核。")
@@ -44,7 +44,7 @@ def _save_report(directory: Path, report: dict[str, Any]) -> None:
 
 def review_overview(manifest: str) -> tuple[list[list[Any]], list[tuple[str, str]], str]:
     if not manifest:
-        return [], [], "请先打开项目。"
+        return [], [], "请先打开作品。"
     _, directory = load_project(manifest)
     try:
         report = _report(directory)
@@ -53,10 +53,10 @@ def review_overview(manifest: str) -> tuple[list[list[Any]], list[tuple[str, str
     rows, choices = [], []
     status_labels = {
         "agreement": "文字一致",
-        "disagreement": "存在文字差异",
+        "disagreement": "文字不同",
         "single_family": "证据不足",
-        "boundary_review": "边界需人工确认",
-        "unavailable": "暂无有效候选",
+        "boundary_review": "切分位置待确认",
+        "unavailable": "没有候选",
     }
     action_labels = {
         "keep_baseline": "保留主稿",
@@ -87,9 +87,8 @@ def review_overview(manifest: str) -> tuple[list[list[Any]], list[tuple[str, str
         rows,
         choices,
         (
-            f"状态：{report['state']}；{len(rows)} 个统一音频片段；"
-            f"{sum(bool(item['needs_review']) for item in report['results'])} 段待查看；"
-            f"{len(report['warnings'])} 项运行警告。主模型原稿已独立保存。"
+            f"共 {len(rows)} 段，"
+            f"{sum(bool(item['needs_review']) for item in report['results'])} 段待查看"
             + (
                 "\n"
                 + "\n".join(str(item.get("error", ""))[:300] for item in report["warnings"][:5])
@@ -113,13 +112,15 @@ def candidate_details(
     project, directory = load_project(manifest)
     result = _find(_report(directory), identifier)
     choices = [
-        (f"{len(item['families'])} 个家族 · {item['text'][:100]}", item["id"])
+        (f"{len(item['families'])} 类模型 · {item['text'][:100]}", item["id"])
         for item in result["candidates"]
     ]
     selected = next((item for item in result["candidates"] if item["id"] == candidate_id), None)
     before = result["baseline_text"]
     if selected is None:
-        body = f"<p>主稿：{html.escape(before)}</p><p>{html.escape(result['reason'])}</p>"
+        body = f"<p><span data-i18n>主稿</span> {html.escape(before)}</p>"
+        if result["status"] == "boundary_review":
+            body += "<p data-i18n>这段话的切分位置有问题，不能直接替换，请在表格里改。</p>"
     else:
         after = selected["text"]
         pieces = []
@@ -128,21 +129,18 @@ def candidate_details(
                 pieces.append(html.escape(before[a:b]))
             else:
                 if b > a:
-                    pieces.append(
-                        f"<del style='background:#ffe0e0'>{html.escape(before[a:b])}</del>"
-                    )
+                    pieces.append(f"<del>{html.escape(before[a:b])}</del>")
                 if d > c:
-                    pieces.append(
-                        f"<ins style='background:#dcfce7'>{html.escape(after[c:d])}</ins>"
-                    )
-        body = "<p>差异：" + "".join(pieces) + "</p>"
-        body += "<p>来源：" + html.escape("、".join(selected["sources"])) + "</p>"
+                    pieces.append(f"<ins>{html.escape(after[c:d])}</ins>")
+        body = "<p><span data-i18n>差异</span> " + "".join(pieces) + "</p>"
+        body += "<p><span data-i18n>来源</span> " + html.escape(", ".join(selected["sources"]))
+        body += "</p>"
         if not selected["applicable"]:
-            body += "<p>跨边界或人工锁定，不能一键替换；请试听后手动校对。</p>"
+            body += "<p data-i18n>不能直接替换，请在表格里改。</p>"
         if selected.get("timing_warning"):
-            body += "<p>该模型时间戳越过音频边界，文字已保留；不能用截断时间作为自动采纳依据。</p>"
+            body += "<p data-i18n>这个模型给的时间超出了这一段，只能参考文字。</p>"
         if selected["protected_change"]:
-            body += "<p>涉及数字或否定等高风险变化，不会自动应用；请确认原音频。</p>"
+            body += "<p data-i18n>数字或否定词不同，请听一下原声。</p>"
     source = verify_source(directory, project.source)
     start, end = float(result["audio_start"]), float(result["audio_end"])
     if not 0 <= start < end <= project.source.duration_seconds + 0.25:
@@ -220,7 +218,7 @@ def apply_review(
     return view(
         project,
         directory,
-        "已保留并锁定原稿。" if keep else "已采纳候选并统一分句；受影响的译文和配音需重新生成。",
+        "已保留主稿。" if keep else "已采用候选，这几句的译文和配音需要重做。",
     )
 
 

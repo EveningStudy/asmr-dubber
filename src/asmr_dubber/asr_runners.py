@@ -296,8 +296,8 @@ def _transcribe_faster_whisper(
                     raise AsmrDubberError(
                         f"Faster-Whisper 模型尚未完整下载：{settings.asr_model}。"
                         "当前为国内镜像模式，识别时不会直连海外源下载；"
-                        "请先在“模型”页安装 Faster-Whisper（内置 large-v2），"
-                        "或在“设置 → 下载来源”切到“海外源”后重试。"
+                        "请先在“设置 → 模型”里下载 Faster-Whisper（内置 large-v2），"
+                        "或在那一页的“下载地址”里切到“海外源”后重试。"
                     ) from exc
                 raise
 
@@ -421,7 +421,7 @@ def _transcribe_kotoba_whisper(
         )
     except ImportError as exc:
         raise AsmrDubberError(
-            "Kotoba-Whisper 运行环境未安装；请在“设备与模型”页一键安装。"
+            "Kotoba-Whisper 运行环境未安装；请在“设置 → 模型”里一键安装。"
         ) from exc
     use_cuda = settings.asr_device.startswith("cuda")
     if use_cuda:

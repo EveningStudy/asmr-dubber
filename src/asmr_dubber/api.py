@@ -1,7 +1,7 @@
 """Validated route bindings to application services."""
 
 from . import api_contract as contract
-from .services import files, models, onboarding, presets, settings, updates
+from .services import files, models, onboarding, presets, settings, storage_report, updates
 
 
 class API:
@@ -11,9 +11,12 @@ class API:
             "bootstrap": (contract.Empty, application.bootstrap),
             "projects/list": (contract.Empty, application.projects.list),
             "projects/get": (contract.ProjectRequest, application.projects.get),
+            "projects/delete": (contract.ProjectRequest, application.delete_project),
             "projects/table": (contract.TableRequest, application.save_table),
             "projects/sentence": (contract.SentenceRequest, application.save_sentence),
             "projects/waveform": (contract.WaveformRequest, application.projects.waveform),
+            "projects/timeline": (contract.TimelineRequest, application.projects.timeline),
+            "projects/references": (contract.ProjectRequest, application.projects.references),
             "projects/proposals": (contract.ProposalRequest, application.resolve_proposals),
             "projects/take": (contract.TakeRequest, application.choose_take),
             "projects/open": (contract.OpenRequest, application.projects.open),
@@ -52,8 +55,9 @@ class API:
             "batch/remove": (contract.TaskID, application.batch.remove),
             "batch/restart": (contract.TaskID, application.batch.restart),
             "batch/reorder": (contract.OrderRequest, application.batch.reorder),
-            "batch/preflight": (contract.Empty, application.batch.preflight),
+            "batch/preflight": (contract.PreflightRequest, application.batch.preflight),
             "batch/diagnostics": (contract.TaskID, application.diagnostics),
+            "system/usage": (contract.Empty, storage_report.usage),
             "storage/get": (contract.Empty, application.storage),
             "storage/open": (contract.StorageOpenRequest, application.open_storage),
             "storage/scan": (contract.StorageRequest, application.scan_storage),

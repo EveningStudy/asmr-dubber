@@ -440,9 +440,9 @@ def test_windows_setup_prompt_maps_all_profiles_and_shows_space() -> None:
     from asmr_dubber.model_registry import ASR_BACKENDS, TTS_BACKENDS
     from asmr_dubber.services import models
 
-    source = (ROOT / "launcher/windows/ASMRDubberLauncher.cs").read_text(encoding="utf-8")
+    source = (ROOT / "launcher/windows/LauncherBackend.cs").read_text(encoding="utf-8")
     assert '"-Profile Core"' in source
-    assert "正在准备基础运行环境，模型可在界面内下载" in source
+    assert "正在准备基础运行环境。模型稍后可在界面里下载" in source
     catalog = {item["id"]: item for item in models.catalog()["items"]}
     for spec in (*ASR_BACKENDS.values(), *TTS_BACKENDS.values()):
         if spec.installer:
@@ -451,9 +451,10 @@ def test_windows_setup_prompt_maps_all_profiles_and_shows_space() -> None:
 
 
 def test_windows_setup_does_not_turn_a_successful_install_into_exit_code_zero_failure() -> None:
-    source = (ROOT / "launcher/windows/ASMRDubberLauncher.cs").read_text(encoding="utf-8")
-    assert "if (activeProcess.ExitCode != 0)" in source
-    assert "基础环境准备失败，请查看上方日志" in source
+    source = (ROOT / "launcher/windows/LauncherBackend.cs").read_text(encoding="utf-8")
+    assert "return process.ExitCode;" in source
+    assert "if (code != 0)" in source
+    assert "基础环境准备失败，请查看下方日志" in source
     assert "check.WaitForExit(30000)" in source
     assert "return check.ExitCode == 0;" in source
 
@@ -461,14 +462,18 @@ def test_windows_setup_does_not_turn_a_successful_install_into_exit_code_zero_fa
 def test_windows_launcher_sources_match_release_version() -> None:
     for name in ("ASMRDubberLauncher.cs",):
         source = (ROOT / "launcher/windows" / name).read_text(encoding="utf-8")
-        assert 'AssemblyVersion("3.0.4.0")' in source
-        assert 'AssemblyFileVersion("3.0.4.0")' in source
+        assert 'AssemblyVersion("3.1.0.0")' in source
+        assert 'AssemblyFileVersion("3.1.0.0")' in source
 
 
 def test_windows_launcher_uses_path_scoped_mutex_dynamic_port_and_product_marker() -> None:
-    source = (ROOT / "launcher/windows/ASMRDubberLauncher.cs").read_text(encoding="utf-8")
+    launcher = ROOT / "launcher/windows"
+    source = "".join(
+        (launcher / name).read_text(encoding="utf-8")
+        for name in ("ASMRDubberLauncher.cs", "LauncherBackend.cs")
+    )
 
-    assert "ProjectPathHash(root)" in source
+    assert "PathHash(Root)" in source
     assert "FindAvailablePort(7860, 100)" in source
     assert 'ProductMarker = "asmr-dubber-product-marker"' in source
-    assert "body.IndexOf(ProductMarker" in source
+    assert ".IndexOf(ProductMarker" in source

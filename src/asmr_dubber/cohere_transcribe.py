@@ -79,6 +79,7 @@ def _download_verified_file(
     urls: list[str],
     log: Callable,
     cancelled: Callable,
+    product: str = "Cohere Transcribe 2.0",
 ) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     if (
@@ -93,9 +94,9 @@ def _download_verified_file(
         for url in urls:
             for _attempt in range(2):
                 if cancelled():
-                    raise InstallPausedError("Cohere Transcribe 2.0 下载已暂停，再次下载可继续。")
+                    raise InstallPausedError(f"{product} 下载已暂停，再次下载可继续。")
                 provider = "ModelScope" if "modelscope" in url else "Upstream"
-                log(f"Cohere Transcribe 2.0 下载 {label}：{provider}")
+                log(f"{product} 下载 {label}：{provider}")
                 try:
                     offset = partial.stat().st_size if partial.exists() else 0
                     if offset >= expected_size:
@@ -119,17 +120,14 @@ def _download_verified_file(
                             for chunk in resp.iter_bytes(1024 * 1024):
                                 if cancelled():
                                     raise InstallPausedError(
-                                        "Cohere Transcribe 2.0 下载已暂停，再次下载可继续。"
+                                        f"{product} 下载已暂停，再次下载可继续。"
                                     )
                                 size += len(chunk)
                                 if size > expected_size:
                                     raise ValueError("下载文件超过固定清单的大小")
                                 handle.write(chunk)
                                 if time.monotonic() - last_report > 2:
-                                    log(
-                                        f"Cohere Transcribe 2.0 下载 {label} "
-                                        f"{100 * size / expected_size:.1f}%"
-                                    )
+                                    log(f"{product} 下载 {label} {100 * size / expected_size:.1f}%")
                                     last_report = time.monotonic()
                     if (
                         partial.stat().st_size != expected_size
@@ -141,7 +139,7 @@ def _download_verified_file(
                     return path
                 except (httpx.HTTPError, OSError, ValueError) as exc:
                     errors.append(f"{url}: {type(exc).__name__}: {exc}")
-    raise AsmrDubberError("Cohere Transcribe 2.0 所有下载源均失败：" + "；".join(errors))
+    raise AsmrDubberError(f"{product} 所有下载源均失败：" + "；".join(errors))
 
 
 def download_model(*, log: Callable = print, cancelled: Callable = lambda: False) -> Path:

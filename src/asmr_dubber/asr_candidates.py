@@ -59,7 +59,7 @@ def _require_model(model_id: str, label: str) -> None:
         return
     raise AsmrDubberError(
         f"{label} 模型尚未完整下载：{model_id}。识别流程不会在后台自动下载模型；"
-        "请先在“设备与模型”页安装，或切换到已经安装的识别模型。"
+        "请先在“设置 → 模型”里安装，或切换到已经安装的识别模型。"
     )
 
 

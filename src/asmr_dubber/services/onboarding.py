@@ -22,7 +22,7 @@ def recommendation():
         "需要更新架构的 NVIDIA GPU（计算能力 ≥ 7.5）",
     } or asr_note.startswith("显存不足")
     asr_id = FALLBACK_ASR_BACKEND if incompatible else RECOMMENDED_ASR_BACKEND
-    tts = TTS_BACKENDS["indextts2"]
+    tts = TTS_BACKENDS[runtime.recommended_tts_backend(profile)]
     tts_note = runtime.compatibility_note(tts, profile)
     if not profile.cuda_available:
         tts_note = "需要 NVIDIA GPU"  # local voice cloning is not practical on a CPU
@@ -38,7 +38,7 @@ def recommendation():
         "detail": "\n".join(text[1:]),
         "device": profile.recommended_device,
         "asr": {"id": asr_id, "note": asr_note if incompatible else ""},
-        "tts": {"id": "indextts2" if local_tts else "", "note": "" if local_tts else tts_note},
+        "tts": {"id": tts.id if local_tts else "", "note": "" if local_tts else tts_note},
     }
 
 

@@ -137,12 +137,12 @@ def test_safe_default_asr_batch_size() -> None:
     assert settings.match_source_loudness is True
     assert settings.chinese_min_active_rms_dbfs == -42.0
     assert settings.chinese_target_active_rms_dbfs == -30.0
-    assert settings.chinese_relative_loudness_db == -8.0
+    assert settings.chinese_relative_loudness_db == -4.0
     assert settings.chinese_dubbing_offset_ms == 500
     assert settings.chinese_max_auto_speed == 1.4
     assert settings.tts_index_speaker_source == "project_reference"
     assert settings.tts_index_emotion_source == "sentence_reference"
-    assert settings.tts_index_emo_alpha == 0.5
+    assert settings.tts_index_emo_alpha == 0.45
     assert settings.mix_peak_protection is True
     assert settings.mix_output_mode == "both"
 
@@ -390,6 +390,7 @@ def test_schema_v3_migrates_to_v4_preserving_tts_cache_key_and_error_codes(
             tts_normalize_pauses=False,
             tts_fit_source_duration=False,
             tts_dual_voice_anchor=False,
+            tts_index_emo_alpha=0.5,
         ),
         sentences=[
             Sentence(

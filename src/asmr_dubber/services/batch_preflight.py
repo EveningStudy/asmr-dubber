@@ -3,10 +3,6 @@
 Each check answers one question in plain Chinese: is there enough disk, enough
 video memory, a working translation key and every model the queue needs?  A
 failed check blocks the start; a warning is shown but does not.
-
-Every message is a fixed template filled with ``{name}`` values.  The templates
-are also keys of the English catalog, so the page can translate a message it
-receives; ``TEMPLATES`` lists them for the test that keeps both in step.
 """
 
 from __future__ import annotations
@@ -21,7 +17,41 @@ from pathlib import Path
 from typing import Any, NamedTuple, cast
 
 from ..app_logging import redact_sensitive
+from ..gpu_usage import VRAM_BUSY, busy_values
 from ..platforms import portable_home
+from .preflight_texts import (  # noqa: F401
+    CHECK_BROKEN,
+    DISK_FAIL,
+    DISK_OK,
+    DISK_SUBTITLES,
+    DISK_TIGHT,
+    DUB_CHECK_MISSING,
+    MODELS_MISSING,
+    MODELS_NONE,
+    MODELS_OK,
+    MODELS_PARTIAL,
+    MODELS_UNKNOWN,
+    SEPARATION_ERROR,
+    SEPARATION_EXTERNAL,
+    SEPARATION_MISSING,
+    SEPARATION_OK,
+    TEMPLATES,
+    TITLES,
+    TRANSLATION_FAIL,
+    TRANSLATION_KEY_ONLY,
+    TRANSLATION_LOCAL_OK,
+    TRANSLATION_NO_KEY,
+    TRANSLATION_NO_MODEL,
+    TRANSLATION_NONE,
+    TRANSLATION_OK,
+    VRAM_CPU,
+    VRAM_LOW,
+    VRAM_NO_GPU,
+    VRAM_NONE,
+    VRAM_OK,
+    VRAM_ONLINE,
+    VRAM_TIGHT,
+)
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 TRANSLATION_PROBE_TTL_SECONDS = 300.0
@@ -43,53 +73,6 @@ BYTES_PER_SECOND_SEPARATED = 1_000_000
 BYTES_PER_SECOND_ORIGINAL_ONLY = 250_000
 UNKNOWN_DURATION_BYTES_PER_SECOND = 16_000  # compressed audio, when its length cannot be read
 SAFETY_MARGIN = GIB
-
-TITLES = ("磁盘空间", "显存", "翻译服务", "识别模型", "配音模型", "人声分离模型", "所需模型")
-DISK_SUBTITLES = "这次只处理字幕，占用很小。"
-DISK_FAIL = (
-    "{drive} 剩余 {free}，预计需要约 {need}（{count} 个作品、约 {hours} 小时音频）。"
-    "请清理磁盘，或把输出换到空间更大的位置。"
-)
-DISK_TIGHT = (
-    "{drive} 剩余 {free}，预计需要约 {need}（{count} 个作品、约 {hours} 小时音频），空间比较紧张。"
-)
-DISK_OK = "够用（{count} 个作品、约 {hours} 小时音频，预计约 {need}）。"
-VRAM_NONE = "这次不需要 GPU。"
-VRAM_ONLINE = "所选后端是在线服务或不需要独立显存。"
-VRAM_CPU = "没有检测到可用的 NVIDIA 显卡，{backend} 将用 CPU 运行，会非常慢。"
-VRAM_NO_GPU = "{backend} 需要 NVIDIA 显卡（至少 {minimum} GB 显存），但没有检测到可用的显卡。"
-VRAM_LOW = (
-    "{backend} 至少需要 {minimum} GB 显存，当前显卡 {gpu} 只有 {have} GB。"
-    "请换用更轻的后端或在线服务。"
-)
-VRAM_TIGHT = (
-    "{backend} 建议 {recommended} GB 显存，当前 {have} GB，可能偏慢，建议关闭其他占用显存的程序。"
-)
-VRAM_OK = "{gpu} {have} GB，够用。"
-TRANSLATION_NONE = "这次不需要翻译。"
-TRANSLATION_NO_KEY = "{provider} 尚未保存 API Key；请前往设置 → 翻译服务。"
-TRANSLATION_KEY_ONLY = "{provider} 的 Key 已设置（未联网测试）。"
-TRANSLATION_FAIL = "{provider} 的最小测试请求失败：{reason}。请检查 Key、额度和网络后再开始。"
-TRANSLATION_OK = "{provider} 测试请求通过。"
-MODELS_NONE = "这次不需要识别或配音模型。"
-MODELS_UNKNOWN = "未知的后端：{backend}。"
-MODELS_MISSING = "{backend}：{state}{detail}。请先到“设备与模型”页安装或修复。"
-MODELS_PARTIAL = "{backend}：{state}{detail}。"
-MODELS_OK = "{backend}：{state}。"
-SEPARATION_EXTERNAL = "使用外部分离服务。"
-SEPARATION_ERROR = "无法检查分离模型：{reason}"
-SEPARATION_OK = "{model} 已就绪。"
-SEPARATION_MISSING = (
-    "完全配音版需要人声分离，但分离环境或模型还没有安装。请先到“设备与模型”页安装，或改选“双语版”。"
-)
-CHECK_BROKEN = "这项检查没能完成：{reason}"
-TEMPLATES = (
-    *(DISK_SUBTITLES, DISK_FAIL, DISK_TIGHT, DISK_OK),
-    *(VRAM_NONE, VRAM_ONLINE, VRAM_CPU, VRAM_NO_GPU, VRAM_LOW, VRAM_TIGHT, VRAM_OK),
-    *(TRANSLATION_NONE, TRANSLATION_NO_KEY, TRANSLATION_KEY_ONLY, TRANSLATION_FAIL, TRANSLATION_OK),
-    *(MODELS_NONE, MODELS_UNKNOWN, MODELS_MISSING, MODELS_PARTIAL, MODELS_OK),
-    *(SEPARATION_EXTERNAL, SEPARATION_ERROR, SEPARATION_OK, SEPARATION_MISSING, CHECK_BROKEN),
-)
 
 
 @dataclass
@@ -258,6 +241,7 @@ def _is_tts_plan(plan: Any) -> bool:
 
 def check_models(plans: list[Any], user: Any, policy: dict[str, Any] | None = None) -> list[Check]:
     from .. import runtime_manager
+    from ..dub_qc import dub_check_ready
     from ..model_registry import ASR_BACKENDS, TTS_BACKENDS
 
     if all(getattr(plan, "source_subtitles_only", False) for plan in plans):
@@ -284,6 +268,9 @@ def check_models(plans: list[Any], user: Any, policy: dict[str, Any] | None = No
         level = state_map.get(status.state, OK)
         tpl = {FAIL: MODELS_MISSING, WARN: MODELS_PARTIAL, OK: MODELS_OK}[level]
         checks.append(_check("models", level, title, tpl, **values))
+    listens = any(_plan_val(plan, user, "tts_asr_quality_check", False) for plan in tts_plans)
+    if listens and not dub_check_ready():
+        checks.append(_check("dub_check", WARN, TITLES[7], DUB_CHECK_MISSING))
     seen_sep: set[tuple[str, str]] = set()
     for plan in tts_plans:
         if not _plan_uses_separation(plan, user):
@@ -379,26 +366,19 @@ def check_vram(plans: list[Any], user: Any, policy: dict[str, Any] | None = None
     if not hardware.cuda_available or hardware.vram_gb is None:
         gpu_only = [s for s in local if "cpu" not in s.devices]
         if gpu_only:
-            strict = max(gpu_only, key=lambda s: (s.min_gb, s.rec_gb))
-            kw = {"backend": strict.label, "minimum": f"{strict.min_gb:g}"}
+            top = max(gpu_only, key=lambda s: (s.min_gb, s.rec_gb))
+            kw = {"backend": top.label, "minimum": f"{top.min_gb:g}"}
             return _check("vram", FAIL, title, VRAM_NO_GPU, **kw)
         return _check("vram", WARN, title, VRAM_CPU, backend=hardest_min.label)
     have, gpu = float(hardware.vram_gb), hardware.gpu or "显卡"
     if have < hardest_min.min_gb:
-        kw = {
-            "backend": hardest_min.label,
-            "minimum": f"{hardest_min.min_gb:g}",
-            "gpu": gpu,
-            "have": f"{have:.1f}",
-        }
-        return _check("vram", FAIL, title, VRAM_LOW, **kw)
+        kw = {"backend": hardest_min.label, "minimum": f"{hardest_min.min_gb:g}"}
+        return _check("vram", FAIL, title, VRAM_LOW, gpu=gpu, have=f"{have:.1f}", **kw)
+    if busy := busy_values(have):
+        return _check("vram", WARN, title, VRAM_BUSY, **busy)
     if have < hardest_rec.rec_gb:
-        kw = {
-            "backend": hardest_rec.label,
-            "recommended": f"{hardest_rec.rec_gb:g}",
-            "have": f"{have:.1f}",
-        }
-        return _check("vram", WARN, title, VRAM_TIGHT, **kw)
+        kw = {"backend": hardest_rec.label, "recommended": f"{hardest_rec.rec_gb:g}"}
+        return _check("vram", WARN, title, VRAM_TIGHT, have=f"{have:.1f}", **kw)
     return _check("vram", OK, title, VRAM_OK, gpu=gpu, have=f"{have:.1f}")
 
 
@@ -435,7 +415,7 @@ def _plan_needs_translation(plan: Any, user: Any) -> bool:
 
 
 def check_translation(plans: list[Any], user: Any, network: bool) -> Check:
-    from .. import backend_diagnostics
+    from .. import backend_diagnostics, local_translation
     from ..errors import AsmrDubberError
     from ..user_settings import PROVIDER_PRESETS, resolve_api_key
 
@@ -445,6 +425,11 @@ def check_translation(plans: list[Any], user: Any, network: bool) -> Check:
     provider = user.translation_provider
     preset = PROVIDER_PRESETS.get(provider, {})
     label = str(preset.get("label", provider))
+    if provider == local_translation.PROVIDER:
+        # Loading the model only to try it would take longer than it could save.
+        if user.translation_model not in local_translation.installed_model_ids():
+            return _check("translation", FAIL, title, TRANSLATION_NO_MODEL)
+        return _check("translation", OK, title, TRANSLATION_LOCAL_OK)
     try:
         key = resolve_api_key(provider)
     except AsmrDubberError:

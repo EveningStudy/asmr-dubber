@@ -4,11 +4,13 @@ import json
 import os
 import shutil
 import uuid
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from . import local_translation
 from .audio import probe_audio, sha256_file
 from .constants import (
     INDEXTTS25_REQUIRED_DIRS,
@@ -29,12 +31,22 @@ from .storage import atomic_write_text, exclusive_file_lock
 
 PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
     "deepseek": {
-        "label": "DeepSeek（推荐默认）",
+        "label": "DeepSeek（推荐）",
         "base_url": "https://api.deepseek.com",
-        "default_model": "deepseek-v4-flash",
-        "models": ["deepseek-v4-flash", "deepseek-v4-pro"],
+        "default_model": "deepseek-flash",
+        "models": ["deepseek-flash", "deepseek-v4-pro"],
         "env": "DEEPSEEK_API_KEY",
-        "help": "OpenAI 兼容接口。默认使用 DeepSeek V4 Flash，并强制逐句 JSON 输出。",
+        "help": "OpenAI 兼容接口。默认使用 DeepSeek Flash，并强制逐句 JSON 输出。",
+    },
+    # Runs the model on this computer; see local_translation.py.
+    "local_llm": {
+        "label": "本地翻译（不联网）",
+        "base_url": "",
+        "default_model": local_translation.DEFAULT_MODEL,
+        "models": list(local_translation.MODELS),
+        "env": "",
+        "help": "在本机翻译，台词不会发出去，也不用 Key。要先下载翻译模型。",
+        "key_optional": True,
     },
     "bailian": {
         "label": "阿里云百炼",
@@ -176,12 +188,16 @@ def _is_packaged_translation_prompt(normalized: str) -> bool:
     """Recognize a rendered packaged prompt, whichever sound policy it was rendered for."""
 
     from .translation import SOUND_POLICIES, default_translation_prompt
+    from .translation_prompts import GUIDANCE_RULE
 
-    return any(
-        normalized == " ".join(default_translation_prompt(language, "zh", policy).split())
+    prompts = [
+        default_translation_prompt(language, "zh", policy)
         for language in ("ja", "en", "zh")
         for policy in SOUND_POLICIES
-    )
+    ]
+    # Copies saved before 3.1.0 have no guidance rule.
+    prompts += [prompt.replace(GUIDANCE_RULE, "") for prompt in prompts]
+    return any(normalized == " ".join(prompt.split()) for prompt in prompts)
 
 
 class UserSettings(ProjectSettings):
@@ -372,6 +388,42 @@ def _write_private_json_unlocked(path: Path, payload: dict[str, Any]) -> None:
         raise ProjectError(f"无法保存本地设置 {path}: {exc}") from exc
 
 
+_LOCAL_CLONING_BACKENDS = ("indextts2", "indextts2_5")
+
+
+def _indextts_ready(settings: UserSettings, backend: str) -> bool:
+    if backend == "indextts2":
+        model, executable = settings.tts_model_path, "indextts2"
+        files, folders = INDEXTTS_REQUIRED_FILES, INDEXTTS_REQUIRED_DIRS
+    else:
+        model, executable = settings.tts_index25_model_path, "python"
+        files, folders = INDEXTTS25_REQUIRED_FILES, INDEXTTS25_REQUIRED_DIRS
+    directory = Path(model).expanduser().resolve()
+    return (
+        any(path.is_file() for path in runtime_executable_candidates(directory.parent, executable))
+        and all((directory / name).is_file() for name in files)
+        and all((directory / name).is_dir() for name in folders)
+    )
+
+
+def _unchosen_tts(settings: UserSettings) -> UserSettings:
+    """Nobody chose a dubbing model: use the installed one, or the one this card suits."""
+
+    installed = [
+        backend for backend in _LOCAL_CLONING_BACKENDS if _indextts_ready(settings, backend)
+    ]
+    if len(installed) > 1:
+        from .runtime_specs import recommended_tts_backend
+
+        installed = [recommended_tts_backend()]
+    if not installed or installed[0] == settings.tts_backend:
+        return settings
+    from .model_registry import TTS_BACKENDS
+
+    spec = TTS_BACKENDS[installed[0]]
+    return settings.model_copy(update={"tts_backend": spec.id, "tts_model": spec.default_model})
+
+
 def load_user_settings() -> UserSettings:
     path = config_dir() / "settings.json"
     try:
@@ -390,28 +442,17 @@ def load_user_settings() -> UserSettings:
             settings = settings.model_copy(
                 update={"asr_backend": fallback[0], "asr_model": fallback[1]}
             )
-    if settings.tts_backend in {"indextts2_5", "indextts2"}:
+    if settings.tts_backend in _LOCAL_CLONING_BACKENDS:
         # Keep the selected local IndexTTS backend when it is usable, but
         # do not leave a fresh/core installation pointing at a missing runtime.
         from .model_registry import TTS_BACKENDS
 
-        is_25 = settings.tts_backend == "indextts2_5"
-        model_dir = (
-            Path(settings.tts_index25_model_path if is_25 else settings.tts_model_path)
-            .expanduser()
-            .resolve()
+        if "tts_backend" not in payload:
+            settings = _unchosen_tts(settings)
+        ready = settings.tts_backend in _LOCAL_CLONING_BACKENDS and _indextts_ready(
+            settings, settings.tts_backend
         )
-        executable_name = "python" if is_25 else "indextts2"
-        required_files = INDEXTTS25_REQUIRED_FILES if is_25 else INDEXTTS_REQUIRED_FILES
-        required_dirs = INDEXTTS25_REQUIRED_DIRS if is_25 else INDEXTTS_REQUIRED_DIRS
-        runtime_ready = any(
-            candidate.is_file()
-            for candidate in runtime_executable_candidates(model_dir.parent, executable_name)
-        )
-        resources_ready = all((model_dir / name).is_file() for name in required_files) and all(
-            (model_dir / name).is_dir() for name in required_dirs
-        )
-        if not (runtime_ready and resources_ready) and "tts_backend" not in payload:
+        if not ready and "tts_backend" not in payload:
             edge = TTS_BACKENDS["edge_tts"]
             settings = settings.model_copy(
                 update={
@@ -422,7 +463,7 @@ def load_user_settings() -> UserSettings:
                     "tts_device": "cpu",
                 }
             )
-        elif runtime_ready and resources_ready and settings.tts_device_selection_version < 1:
+        elif ready and settings.tts_device_selection_version < 1:
             # Releases before 1.1.2 could save ``cpu`` merely because the
             # missing-runtime fallback had shown Edge TTS. Repair that stale
             # value once on NVIDIA systems, while preserving an explicit CPU
@@ -459,10 +500,31 @@ def _sync_managed_env_var(name: str, value: str) -> None:
                 os.environ[name] = entry[1]
 
 
-def save_user_settings(settings: UserSettings) -> Path:
+# What load_user_settings fills in while the recommended model is not installed yet.
+_STAND_INS = {
+    "asr_backend": ("asr_model",),
+    "tts_backend": ("tts_model", "tts_voice", "tts_api_base_url", "tts_device"),
+}
+
+
+def save_user_settings(settings: UserSettings, *, changed: Collection[str] | None = None) -> Path:
+    """Save every setting; ``changed`` names the ones the user just set.
+
+    A stand-in for a missing recommended model is left out unless it was chosen,
+    so the recommended model takes over once it has been downloaded.
+    """
     settings.validate_mix_dependencies()
     path = config_dir() / "settings.json"
-    _write_private_json(path, _portable_json_payload(settings.model_dump()))
+    payload = settings.model_dump()
+    if changed is not None:
+        saved = _read_json(path)
+        for backend, others in _STAND_INS.items():
+            fields = (backend, *others)
+            standing_in = payload[backend] != UserSettings.model_fields[backend].default
+            if standing_in and backend not in saved and not set(fields) & set(changed):
+                for name in fields:
+                    del payload[name]
+    _write_private_json(path, _portable_json_payload(payload))
     return path
 
 
@@ -566,7 +628,7 @@ def resolve_api_key(provider: str, supplied: str | None = None) -> str:
     env_name = str(preset.get("env", ""))
     key = key or os.getenv(env_name, "").strip()
     if not key and not preset.get("key_optional", False):
-        raise ProjectError(f"{preset['label']} 尚未保存 API Key；请前往设置 → 翻译服务。")
+        raise ProjectError(f"{preset['label']} 尚未保存 API Key；请前往设置 → 在线服务。")
     return key
 
 

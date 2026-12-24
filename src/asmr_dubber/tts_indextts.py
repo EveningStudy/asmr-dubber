@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import gc
 import json
 import os
 import queue
@@ -12,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .cuda_memory import release_cuda_memory
 from .errors import OperationCancelledError, SynthesisError
 from .models import DubProject, Sentence
 from .task_control import (
@@ -76,14 +76,7 @@ def _load_indextts(project: DubProject) -> tuple[Any, Callable[[], None]]:
     def cleanup() -> None:
         nonlocal model
         del model
-        gc.collect()
-        try:
-            import torch
-
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-        except ImportError:
-            pass
+        release_cuda_memory()
 
     return run, cleanup
 

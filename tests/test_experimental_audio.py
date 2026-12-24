@@ -16,9 +16,9 @@ from asmr_dubber.spatial_cues import rms
 from asmr_dubber.spatial_rtf import render_rtf
 
 
-def test_experiments_default_off_and_validate_parameters():
+def test_separation_defaults_and_parameter_validation():
     s = ProjectSettings()
-    assert not s.separation_enabled and not s.spatial_rtf_enabled
+    assert not s.separation_enabled and s.spatial_rtf_enabled
     assert s.separation_mix_mode == "bilingual"
     assert s.separation_keep_original == "none"
     with pytest.raises(ValueError):
@@ -341,10 +341,10 @@ def test_ui_experimental_controls_and_hydration(tmp_path, monkeypatch):
     from importlib.resources import files
 
     html = files("asmr_dubber").joinpath("frontend/index.html").read_text(encoding="utf-8")
-    assert "实验性，效果可能不如单模型" in html
+    assert "多模型复核（实验）" in html
     values = settings.current().model_dump()
     assert values["separation_enabled"] is False
-    assert values["spatial_rtf_enabled"] is False
+    assert values["spatial_rtf_enabled"] is True
 
 
 def test_rtf_settings_do_not_invalidate_tts_cache(tmp_path):

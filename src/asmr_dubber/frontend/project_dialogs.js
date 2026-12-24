@@ -1,113 +1,93 @@
 import {
-  $,
-  $$,
-  state,
-  api,
-  esc,
-  t,
-  options,
-  field,
-  dialog,
-  chooseFile,
-  upload,
-  startTask,
-  guard,
+  $, state, api, esc, t, clock, fileName, options, field, dialog, segment, chosen, chooseFile, upload, startTask, guard, isActive, localize,
 } from './session.js';
+import { textOf } from './project_review.js';
 
-export async function transcriptDialog(kind = 'source', timing = 'estimate') {
+const LANGUAGES = [['跟随作品', 'auto'], ['日语', 'ja'], ['英语', 'en'], ['中文', 'zh']];
+const TIMING = { estimate: '按字数估算时间', qwen: '用 Qwen3 对齐时间', script_review: '先识别，再按台本校对' };
+
+export function transcriptDialog(kind = 'source') {
   let file = null;
   dialog(
     '导入字幕或台本',
-    `<div class="card group">${field(
-      '导入内容',
-      `<select id="scriptKind">${options(
-        [
-          ['原文', 'source'],
-          ['译文', 'zh'],
-        ],
-        kind,
-      )}</select>`,
-    )}${field('选择文件', `<button class="btn" id="pickTranscript">${t('选择文件')}</button><span id="transcriptFilename"></span>`)}${field(
-      '纯台本的时间轴',
-      `<select id="plainTiming">${options(
-        [
-          ['按台词长度估算（无需模型，之后手动校对）', 'estimate'],
-          ['Qwen3 时间对齐', 'qwen'],
-          ['先运行 ASR/翻译，再用大模型校对台本（推荐）', 'script_review'],
-        ],
-        timing,
-      )}</select>`,
-    )}</div><label>${t('粘贴台本')}<textarea id="pastedTranscript" rows="6"></textarea></label>`,
+    field('内容', segment('scriptKind', [['原文', 'source'], ['译文', 'zh']], kind)) +
+      field('文件', `<span class="control"><span class="grow clip muted" id="transcriptFilename">SRT, VTT, ASS, LRC, TXT</span><button type="button" class="btn" id="pickTranscript">${t('选择文件')}</button></span>`) +
+      '<textarea id="pastedTranscript" rows="6" data-placeholder="或者粘贴在这里"></textarea>' +
+      `<div id="plainTimingField">${field('没有时间时', '<select id="plainTiming"></select>')}</div>`,
     '导入',
     async () => {
-      await startTask('import', {
-        file: file?.path || null,
-        text: $('#pastedTranscript').value,
-        script_kind: $('#scriptKind').value,
-        timing: $('#plainTiming').value,
-      });
+      const text = $('#pastedTranscript').value;
+      if (!file && !text.trim()) throw new Error(t('先选文件或粘贴台本'));
+      const kind = chosen('scriptKind');
+      // Text in the other language is kept; the same language and finished dubs are replaced.
+      const replaced = state.project.sentences.some((s) => s.tts_file || (textOf(s) && (kind === 'zh' || s.source_text)));
+      if (replaced && !window.confirm(t('导入会替换现有的句子和配音，不能撤销。继续吗？'))) return;
+      await startTask('import', { file: file?.path || null, text, script_kind: chosen('scriptKind'), timing: $('#plainTiming').value });
     },
   );
-  $('#pickTranscript').onclick = guard(async () => {
-    const picked = await chooseFile('.srt,.vtt,.ass,.lrc,.txt');
-    if (picked) {
-      file = await upload(picked);
-      $('#transcriptFilename').textContent = picked.name;
-    }
-  });
-  const timingLabels = {
-    estimate: '按台词长度估算（无需模型，之后手动校对）',
-    qwen: 'Qwen3 时间对齐',
-    script_review: '先运行 ASR/翻译，再用大模型校对台本（推荐）',
-  };
   const refreshTiming = () => {
+    const available = state.boot.choices.transcript_timing[chosen('scriptKind')];
     const current = $('#plainTiming').value;
-    const available = state.boot.choices.transcript_timing[$('#scriptKind').value];
     $('#plainTiming').innerHTML = options(
-      available.map((value) => [timingLabels[value], value]),
-      available.includes(current) ? current : available[0],
+      available.map((value) => [TIMING[value], value]),
+      available.includes(current) ? current : available.at(-1),
     );
   };
-  $('#scriptKind').onchange = refreshTiming;
+  $('[data-segment="scriptKind"]').addEventListener('segment', refreshTiming);
   refreshTiming();
+  $('#pickTranscript').onclick = guard(async () => {
+    const picked = await chooseFile('.srt,.vtt,.ass,.lrc,.txt');
+    if (!picked) return;
+    file = await upload(picked);
+    $('#transcriptFilename').textContent = picked.name;
+    // Subtitles bring their own times.
+    $('#plainTimingField').hidden = !/\.txt$/i.test(picked.name);
+  });
 }
-export async function referenceDialog(manifest = state.project.manifest, batch = false, preferred = '') {
-  const project = await api('projects/get', { project: manifest });
-  let external =
-    !preferred && project.reference_external && project.external_reference_url
-      ? { path: project.settings.tts_external_reference_audio, url: project.external_reference_url }
-      : null;
+
+async function previewReference(project, sentence, active) {
+  const task = await startTask('preview_reference', { project: project.manifest, revision: project.revision, sentence }, false);
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (!active()) return '';
+    const latest = await api('tasks/get', { identifier: task.id });
+    if (!isActive(latest)) return latest.result?.url || '';
+  }
+}
+
+// An outside voice for the open work; for a work in the queue also one of its own sentences.
+export async function referenceDialog(manifest = state.project.manifest, batch = false) {
+  const [project, choices] = await Promise.all([
+    api('projects/get', { project: manifest }),
+    batch ? api('projects/references', { project: manifest }) : { recommended: [], selected: '' },
+  ]);
+  const { settings } = project;
+  let external = project.reference_external && project.external_reference_url
+    ? { path: settings.tts_external_reference_audio, url: project.external_reference_url }
+    : null;
+  const order = [...choices.recommended, ...project.sentences.map((s) => s.id)];
+  const lines = [...new Set(order)].map((id) => project.sentences.find((s) => s.id === id)).filter(Boolean);
+  const label = (s) => `${clock(s.start_seconds)}  ${(s.end_seconds - s.start_seconds).toFixed(1)} ${t('秒')}  ${s.source_text.slice(0, 30)}`;
   dialog(
-    batch ? '试听并选择' : '音色参考',
-    `<div class="card group">${field('项目内的句子', `<select id="referenceSentence">${options(project.reference_choices, preferred || project.reference_selected)}</select>`)}${field('开始（秒）', '<input type="number" step="any" id="referenceStart">')}${field('结束（秒）', '<input type="number" step="any" id="referenceEnd">')}</div><label>${t('参考文字')}<textarea id="referenceText"></textarea></label><audio id="referencePreview" controls preload="none" style="width:100%"></audio><div class="card group">${field('外部音频', `<button class="btn" id="pickReference">${t('选择文件')}</button><span id="referenceFileName"></span>`)}${field(
-      '外部音频语言',
-      `<select id="referenceLanguage">${options(
-        [
-          ['跟随项目', 'auto'],
-          ['日语', 'ja'],
-          ['英语', 'en'],
-          ['中文', 'zh'],
-        ],
-        'auto',
-      )}</select>`,
-    )}</div>${batch ? `<label><input type="checkbox" id="referenceApplyQueue" checked> ${t('外部音频同时用于所有等待作品')}</label>` : ''}`,
+    batch ? '选参考句' : '外部参考音频',
+    (batch ? field('作品里的', `<select id="referenceSentence">${lines.map((s) => `<option value="${esc(s.id)}"${s.id === choices.selected ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select>`) : '') +
+      field(batch ? '外部音频' : '音频', `<span class="control"><span class="grow clip" id="referenceFileName">${esc(fileName(external?.path))}</span><button type="button" class="btn" id="pickReference">${t('选择文件')}</button></span>`) +
+      '<audio id="referencePreview" controls preload="none"></audio>' +
+      (batch ? `<label class="check"><input type="checkbox" id="referenceApplyQueue">${t('排队的作品都用它')}</label>` : '') +
+      `<details class="more"><summary>${t('更多')}</summary>${field('音频里的话', `<textarea id="referenceText" rows="2">${esc(external ? settings.tts_external_reference_text : '')}</textarea>`)}${field('音频语言', `<select id="referenceLanguage">${options(LANGUAGES, settings.tts_external_reference_language || 'auto')}</select>`)}</details>`,
     '采用',
     async () => {
+      const sentence = batch && !external ? lines.find((s) => s.id === $('#referenceSentence').value) : null;
+      if (!sentence && !external) throw new Error(t('先选一个音频'));
+      const extra = { text: $('#referenceText').value, language: $('#referenceLanguage').value };
       const latest = await api('projects/get', { project: manifest });
-      if (batch && external && $('#referenceApplyQueue').checked) {
-        await api('batch/reference', {
-          external: external.path, text: $('#referenceText').value, language: $('#referenceLanguage').value,
-        });
-      }
+      if (external && batch && $('#referenceApplyQueue').checked) await api('batch/reference', { external: external.path, ...extra });
       const result = await api('projects/reference', {
         project: manifest,
         revision: latest.revision,
-        sentence: $('#referenceSentence').value,
-        external: external?.path || '',
-        text: $('#referenceText').value,
-        language: $('#referenceLanguage').value,
-        start: external ? null : Number($('#referenceStart').value),
-        end: external ? null : Number($('#referenceEnd').value),
+        ...(sentence
+          ? { sentence: sentence.id, text: sentence.source_text, start: sentence.start_seconds, end: sentence.end_seconds }
+          : { external: external.path, ...extra }),
       });
       if (state.project?.manifest === manifest) {
         state.project = result.project;
@@ -116,88 +96,62 @@ export async function referenceDialog(manifest = state.project.manifest, batch =
       if (batch) window.dispatchEvent(new Event('batch-reference-changed'));
     },
   );
-  const previewPlayer = $('#referencePreview');
-  let previewGeneration = 0;
-  async function preview() {
-    const generation = ++previewGeneration;
-    const sentence = project.sentences.find((s) => s.id === $('#referenceSentence').value);
-    if (!sentence) return;
-    $('#referenceStart').value = sentence.start_seconds;
-    $('#referenceEnd').value = sentence.end_seconds;
-    $('#referenceText').value = sentence.source_text;
-    const task = await startTask(
-      'preview_reference',
-      { project: manifest, revision: project.revision, sentence: sentence.id },
-      false,
-    );
-    const interval = setInterval(
-      guard(async () => {
-        if (
-          !previewPlayer.isConnected ||
-          !$('#dialog').classList.contains('on') ||
-          generation !== previewGeneration
-        ) {
-          clearInterval(interval);
-          return;
-        }
-        const latest = await api('tasks/get', { identifier: task.id });
-        if (!['queued', 'running', 'cancelling'].includes(latest.status)) {
-          clearInterval(interval);
-          if (latest.result?.url && generation === previewGeneration && previewPlayer.isConnected)
-            previewPlayer.src = latest.result.url;
-        }
-      }),
-      400,
-    );
-  }
-  $('#referenceSentence').onchange = guard(async () => {
-    external = null;
-    $('#referenceFileName').textContent = '';
-    await preview();
-  });
+  const player = $('#referencePreview');
+  let turn = 0;
+  const preview = async () => {
+    const mine = ++turn;
+    const active = () => mine === turn && player.isConnected && $('#dialog').classList.contains('on');
+    const url = external ? external.url : batch ? await previewReference(project, $('#referenceSentence').value, active) : '';
+    if (url && active()) player.src = url;
+  };
+  if (batch)
+    $('#referenceSentence').onchange = guard(async () => {
+      external = null;
+      $('#referenceFileName').textContent = '';
+      await preview();
+    });
   $('#pickReference').onclick = guard(async () => {
     const file = await chooseFile('audio/*');
-    if (file) {
-      external = await upload(file);
-      $('#referenceText').value = '';
-      $('#referenceFileName').textContent = file.name;
-      $('#referencePreview').src = external.url;
-    }
+    if (!file) return;
+    external = await upload(file);
+    $('#referenceText').value = '';
+    $('#referenceFileName').textContent = file.name;
+    await preview();
   });
-  if (external) {
-    $('#referencePreview').src = external.url;
-    $('#referenceFileName').textContent = external.path.split(/[\\/]/).pop();
-    $('#referenceText').value = project.settings.tts_external_reference_text;
-    $('#referenceLanguage').value = project.settings.tts_external_reference_language;
-  } else await preview();
+  await preview();
 }
+
 export async function reviewDialog() {
   const overview = await api('review/get', { project: state.project.manifest });
+  const actions = [
+    ['accept_review', '采用候选'],
+    ['keep_review', '保留主稿'],
+    ['undo_review', '撤销上一次'],
+    ['unlock_review', '允许重新识别'],
+    ['retry_review', '重新复核'],
+    ['align_review', '重新对齐时间'],
+  ];
   dialog(
-    '音频复核提案：试听、采纳与撤销',
-    `<p>${esc(t(overview.status))}</p><div class="card group">${field('复核音频片段', `<select id="reviewWindow">${options(overview.choices, overview.choices[0]?.[1])}</select>`)}${field('候选文字', '<select id="reviewCandidate"></select>')}</div><div id="reviewDiff"></div><audio controls id="reviewAudio" style="width:100%"></audio><div class="review-actions">${[
-      ['accept_review', '采纳所选候选'],
-      ['keep_review', '保留并确认主稿'],
-      ['undo_review', '撤销上一次采纳或确认'],
-      ['unlock_review', '解除人工确认锁定（允许重新识别）'],
-      ['retry_review', '只重试音频复核（不重跑完整主 ASR）'],
-      ['align_review', '文字确认后：仅重新对齐时间（Qwen3）'],
-    ]
-      .map(([kind, label]) => `<button class="btn" data-review-task="${kind}">${t(label)}</button>`)
-      .join('')}</div>`,
+    '多模型复核（实验）',
+    `<p class="stat">${esc(t(overview.status))}</p><div id="reviewChoices"${overview.choices.length ? '' : ' hidden'}>` +
+      field('片段', `<select id="reviewWindow">${options(overview.choices, overview.choices[0]?.[1])}</select>`) +
+      field('候选', '<select id="reviewCandidate"></select>') +
+      `<div id="reviewDiff" class="stat"></div><audio controls id="reviewAudio" preload="none"></audio></div><div class="review-actions">${actions
+        .filter(([kind]) => overview.choices.length || kind === 'retry_review')
+        .map(([kind, label]) => `<button type="button" class="btn" data-review-task="${kind}">${t(label)}</button>`)
+        .join('')}</div>`,
     '',
     null,
+    '',
+    { wide: overview.choices.length > 0 },
   );
   async function details() {
     if (!$('#reviewWindow').value) return;
-    const result = await api('review/get', {
-      project: state.project.manifest,
-      window: $('#reviewWindow').value,
-      candidate: $('#reviewCandidate').value,
-    });
-    const choice = $('#reviewCandidate').value;
-    $('#reviewCandidate').innerHTML = options(result.candidates, choice);
+    const candidate = $('#reviewCandidate').value;
+    const result = await api('review/get', { project: state.project.manifest, window: $('#reviewWindow').value, candidate });
+    $('#reviewCandidate').innerHTML = options(result.candidates, candidate);
     $('#reviewDiff').innerHTML = result.diff;
+    localize($('#reviewDiff'));
     $('#reviewAudio').src = result.audio;
   }
   $('#reviewWindow').onchange = guard(async () => {
@@ -205,21 +159,15 @@ export async function reviewDialog() {
     await details();
   });
   $('#reviewCandidate').onchange = guard(details);
-  $('#reviewDiff').insertAdjacentHTML(
-    'beforebegin',
-    `<p class="stat">${t('实验性，效果可能不如单模型')} · ${t('普通单模型识别不需要使用')}</p>`,
-  );
   await details();
 }
+
 export function openProjectDialog(onOpen) {
   dialog(
-    '打开项目',
-    field(
-      '项目路径',
-      `<span class="control"><input type="text" id="existingManifest"><button type="button" class="btn small" id="browseProjectFolder">${t('选择文件夹')}</button></span>`,
-    ),
-    '打开项目',
-    async () => onOpen($('#existingManifest').value),
+    '打开已有作品',
+    field('文件夹', `<span class="control"><input type="text" id="existingManifest"><button type="button" class="btn" id="browseProjectFolder">${t('选择')}</button></span>`),
+    '打开',
+    async () => onOpen($('#existingManifest').value.trim()),
   );
   $('#browseProjectFolder').onclick = guard(async () => {
     const picked = await api('files/folder');

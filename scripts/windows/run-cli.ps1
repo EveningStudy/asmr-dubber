@@ -5,6 +5,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$LaunchSnapshot = $env:ASMR_DUBBER_LAUNCH_SNAPSHOT
+$env:ASMR_DUBBER_LAUNCH_SNAPSHOT = $null
+$EnvironmentBefore = @{}
+Get-ChildItem Env: | ForEach-Object { $EnvironmentBefore[$_.Name] = $_.Value }
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $OutputEncoding = [Console]::OutputEncoding
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -26,6 +30,18 @@ if (-not (Test-ASMRDubberCoreRuntime -PortableRoot $Paths.Home)) {
 }
 $DataRoot = $Paths.Home
 $SharedFFmpegBin = Enable-ASMRDubberSharedFFmpeg -DataRoot $DataRoot
+
+if ($LaunchSnapshot -and $SharedFFmpegBin) {
+    # The launcher starts Python directly with these values while nothing relevant changed.
+    $Lines = @(Get-ChildItem Env: | Where-Object { $EnvironmentBefore[$_.Name] -cne $_.Value } | ForEach-Object {
+        if ($_.Name -ne "PATH") { "$($_.Name)=$($_.Value)" }
+        elseif ($_.Value.EndsWith($EnvironmentBefore["PATH"])) {
+            "+PATH=" + $_.Value.Substring(0, $_.Value.Length - $EnvironmentBefore["PATH"].Length)
+        }
+    })
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LaunchSnapshot) | Out-Null
+    [System.IO.File]::WriteAllLines($LaunchSnapshot, [string[]]$Lines, (New-Object System.Text.UTF8Encoding($false)))
+}
 
 $ProcessArguments = @("-m", "asmr_dubber.cli") + $Arguments
 $ExitCode = Invoke-ASMRDubberProcess -FilePath $Python `

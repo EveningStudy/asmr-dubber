@@ -4,6 +4,65 @@ English | [中文](CHANGELOG.md)
 
 All notable changes to ASMR Dubber are documented in this file.
 
+## [3.1.0] - 2026-12-24
+
+### New Interface
+- **One list of works**: single files and whole folders are in the same list, and dragging something in creates a work. Dragged files are used from where they are instead of being uploaded first.
+- **Choose where to stop**: after recognition, after translation (default), or not at all. From then on the button at the top right is the next thing to do, and **Do everything** finishes the rest.
+- **New work page**: merge, split, insert and multi-select lines; make three more takes and pick one. Lines that need attention are marked in the table and can be filtered with **Problems**.
+- **Timing panel**: the original above, the dub below. Drag the start and end of a line, and see which lines are sped up, delayed or overlapping.
+- **Undo brings the dub back**: undoing an edit restores the earlier dub, so nothing has to be generated again.
+- **Export with lines missing a dub**: dub them first, or export now and keep the original voice there. If lines change after an export, the result is marked "(outdated)".
+- **Parameters out of the way**: only the common ones are shown. The rest are under **More → All parameters** and **Settings → Advanced**, with search and a **Changed only** switch.
+- **Dark theme**, which can follow the system.
+- **Online services**: the settings page once called "Translation services" lists only the service in use and those with a key; the rest are folded away.
+- **Errors link to the setting**: a missing model or key has a button to the page that fixes it, and a new work warns when the voice model is missing.
+
+### Fixed
+- **Batch**: stop from the home page; line counts keep moving; **Start** runs only what is not finished instead of checking finished works again; a finished work can run again after **Reprocess** is turned on; a damaged file is named.
+- **Importing subtitles**: a timed original and a timed translation are paired by time instead of clearing each other; importing a translation no longer changes the recognition model; replacing existing text asks first.
+- **Recognizing again** works for a work with edited lines once you confirm.
+- **Three more takes** really makes three, and the one in use stays; IndexTTS loads once per run.
+- **Time left** no longer counts model loading, and progress starts from zero at each step.
+
+### Standalone App Window
+- **Runs in its own window on Windows** (`launcher/windows/`): double-clicking `ASMR-Dubber.exe` now opens an app window instead of a browser tab plus a console, using the Microsoft Edge WebView2 runtime that ships with Windows. The taskbar icon and window title show task progress, finished tasks flash the taskbar and raise a notification, and window size and position are remembered.
+- **Closing the window no longer loses work**: closing while a task runs asks whether to keep it going in the background (notification-area icon) or stop and exit; with nothing running it exits and cleans up the backend. Launching again brings the existing window back.
+- **Updating from an older version**: if the old console window is still open, the program asks you to close it first; with two copies on one computer, the new version no longer connects to the other copy by mistake.
+- **Faster startup, visible errors**: the environment is checked once per version instead of on every launch, which took the time from double-click to ready from about 2.2 to about 0.95 seconds on the development machine; progress, failures, and logs appear in the window, and an unexpected backend stop can be restarted in one click, returning to the same page.
+- **The browser is still available**: change **Show the interface in** in Settings; systems without WebView2 fall back to the browser automatically. Linux is unchanged.
+
+### No More Lost Pages or Progress
+- **Returns to where you were after a reload or sleep** (`session.js`, `resume.js`): discarded tabs, manual reloads, and wake-ups restore the project, step, and settings page and refresh task progress immediately.
+- **Automatic reconnect after a backend restart**: no more endless "Invalid session token" errors; the page shows that it is reconnecting and carries on once the backend is back.
+- **Unfinished tasks are listed**: after an interrupted run, the task panel shows what was left unfinished, and **Continue** resumes from the completed part.
+- **The computer stays awake while a task runs** (`power.py`): only system sleep is blocked; the display can still turn off.
+
+### Faster Dubbing
+- **IndexTTS generates several lines at once** (`gpt_batch.py`, `indextts2_worker.py`, `indextts25_worker.py`): the slowest step, token-by-token decoding, now runs for up to 8 lines together. A 42-line test dropped from 184 to 106 seconds in total; with random sampling off, the decoded tokens match one-by-one generation (a few lines diverge partway through half-precision rounding). When video memory runs short the group shrinks automatically, down to one line. Reference voices are cached too, so alternating normal and whispered lines no longer re-analyzes them.
+- **Names other programs using video memory** (`gpu_usage.py`): before recognition and dubbing, and in batch checks, the app lists programs that leave too little video memory, with the amount each uses.
+
+### More accurate dubs
+- **Misread lines are redone**: a recognition model listens to every dubbed line; misread ones are made again with another seed, up to twice (up to four times for very short lines), and the best take stays. This is now on by default, and "Download recommended" includes the "Dub check" model it needs (about 5 GB). Without it, new works and the batch check say so. Online voices are paid per line, so there a misreading is only marked.
+- **Video memory is fully released after recognition**: recognition and the dub check used to hold on to about 3 GB after they finished, which could leave too little memory to start the dubbing model. It is all released now. If redoing lines still fails, the takes that are already there are kept instead of failing the whole dub.
+- **The check is no longer skipped silently when memory is short**: if the model that listens cannot be loaded, the dubbing model is stopped first and it is tried again. If that fails too, the progress and the log say that readings were not checked. Before, every line counted as correct, and with very little memory left the whole app could quit; it now makes sure there is enough before loading.
+- **IndexTTS-2.5 is recommended from 10 GB of video memory**: it misreads less than IndexTTS2 and follows the length of the original more closely. Below 10 GB the recommendation is still IndexTTS2.
+- **Full dubs shorten the translation of lines that are too long** and dub them again, instead of only speaking faster. Only lines that do not fit are touched, never the ones you edited; if the translation service is unavailable the first dub stays. It can be switched off under **All settings**.
+
+### Translation
+- **Offline translation** (`local_translation.py`): a new translation service that runs on your own computer. Download Index-Translate 9B under **Settings → Models** (5.8 GB, 7 GB of video memory recommended) and it works, with no key and no Ollama to install. The app starts the model for a translation and stops it afterwards, so the video memory is free for dubbing. DeepSeek stays the default; its translations are slightly better.
+- **Your own local server no longer stalls**: with Ollama, LM Studio and similar servers on this computer, the model's thinking is turned off, and a server that is not running is reported at once instead of being retried.
+- **Breathing instructions are translated**: lines such as “吸って”, “吐いて” and “力抜いて” count as speech instead of being skipped as breathing sounds. Translation prompts you edited are left alone.
+
+### Documentation
+- **The README is rewritten**: downloading, first setup, a first work, common tasks and common problems are all in it, so it is the only page most people need.
+- **The other 20 documents are now 9**: batches, subtitles, mixing, review, settings and storage are part of the [user guide](docs/en/USER_GUIDE.md), and the MOSS guide is part of [Models and services](docs/en/BACKENDS.md).
+
+### Defaults
+- **For new users only**; saved settings and existing works are unchanged: bilingual dubs are 4 dB below the original instead of 8; spatial following is on; emotion strength is 0.45 instead of 0.5; the DeepSeek model is now called `deepseek-flash`, its current official name.
+- **Recommended models become the default once downloaded**: a fresh install uses Edge TTS and Parakeet until the recommended models are there. Finishing the first setup used to save that stand-in, so the recommended models were never picked up. Settings already saved are not changed.
+- **Bilingual "When the dub is longer than the line" now defaults to "Speed up a little, then delay only if it still does not fit"**: a dub no longer overlaps the next line; in return, some lines start slightly late. Saved settings and existing projects keep their value. The command line gains `set-timing --mode fit-then-shift`.
+
 ## [3.0.4] - 2026-12-15
 
 ### MOSS Runtime & Decode Throughput Observability

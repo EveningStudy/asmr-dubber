@@ -83,7 +83,7 @@ def _transcribe_parakeet(
     model_path = asr._parakeet_model_path(settings.asr_model)
     if not executable.is_file() or not model_path.is_file():
         raise AsmrDubberError(
-            "Parakeet/CrispASR 未安装完整；请在“设备与模型”页选择 Parakeet 后点击安装。"
+            "Parakeet/CrispASR 未安装完整；请在“设置 → 模型”里选择 Parakeet 后点击安装。"
         )
     portable_root = asr.portable_home().resolve()
     run_directory = portable_root / "temp" / "asr" / f"parakeet-{uuid.uuid4().hex}"

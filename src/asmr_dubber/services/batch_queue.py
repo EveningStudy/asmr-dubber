@@ -31,7 +31,7 @@ def add_plan_to_queue(queue_payload: Any, plan_payload: dict[str, Any]) -> list[
     for current_payload in queue:
         current = deserialize_plan(current_payload)
         if current.folder == plan.folder:
-            raise ProjectError("这个作品已经在队列里。")
+            raise ProjectError("这个文件夹已经在列表里。")
         if current.output_root == plan.output_root:
             raise ProjectError(f"队列中已有任务使用输出目录：{plan.output_root}")
     queue.append(plan_payload)
@@ -57,7 +57,7 @@ def replace_plan_in_queue(
             continue
         current = deserialize_plan(current_payload)
         if current.folder == plan.folder:
-            raise ProjectError("队列中已有这个作品。")
+            raise ProjectError("这个文件夹已经在列表里。")
         if current.output_root == plan.output_root:
             raise ProjectError(f"队列中已有任务使用输出目录：{plan.output_root}")
     queue[index] = plan_payload

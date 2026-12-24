@@ -223,13 +223,15 @@ def test_frontend_wires_review_flags_filter_and_compare_player():
     projects = root.joinpath("projects.js").read_text(encoding="utf-8")
     revise = root.joinpath("project_revise.js").read_text(encoding="utf-8")
     review = root.joinpath("project_review.js").read_text(encoding="utf-8")
-    assert 'data-filter="check"' in html and "state.filter === 'check'" in revise
-    assert "comparePlayer" in html and "initializeCompare()" in projects
-    assert "initializeReview(" in projects and "renderCompare(project)" in projects
+    assert '<option value="check"' in html and "check: () => needsCheck(sentence)" in revise
+    # The finished versions are played from the same list as the original and the dub.
+    assert 'id="listenMode"' in html and "initializePlayer()" in projects
+    assert "initializeReview(" in projects and "renderPlayer(project)" in projects
     # One-click redo uses the ordinary dubbing task, limited to one sentence.
     assert "startTask('synthesize', { sentence_ids: [sentence.id], force: true })" in review
+    panel = root.joinpath("sentence_panel.js").read_text(encoding="utf-8")
     for value in ("'default'", "'on'", "'off'"):
-        assert value in review
+        assert value in panel
 
 
 def test_task_contract_accepts_a_single_sentence_redo():
@@ -267,7 +269,7 @@ def test_retranslate_only_the_flagged_sentences(tmp_path, monkeypatch):
         .joinpath("frontend/project_review.js")
         .read_text(encoding="utf-8")
     )
-    assert "startTask('translate', { sentence_ids: [again.dataset.retranslate] })" in review
+    assert "startTask('translate', { sentence_ids: [id] })" in review
 
 
 def test_generate_and_choose_dub_candidates_and_clear_on_edit(tmp_path, monkeypatch):
@@ -309,11 +311,13 @@ def test_generate_and_choose_dub_candidates_and_clear_on_edit(tmp_path, monkeypa
     message = project_operations.generate_dub_candidates(
         str(tmp_path / "project.json"), rows, ["a"], 3
     )
-    assert "3" in message
+    assert "4" in message
     candidates = project.sentences[0].tts_candidates
     attempts = [c["attempt"] for c in candidates]
-    assert len(candidates) == 3 and len(set(attempts)) == 3 and attempts == sorted(attempts)
-    assert attempts[0] == 1 and project.sentences[0].tts_attempt == attempts[-1]
+    assert len(candidates) == 4 and len(set(attempts)) == 4 and attempts == sorted(attempts)
+    # Three more takes to choose from; the dub in use does not change by itself.
+    assert attempts[0] == 1 and project.sentences[0].tts_attempt == 1
+    assert project.sentences[0].tts_file == "dub/a_1.wav"
 
     project_operations.choose_dub_candidate(project, tmp_path, "a", 1)
     assert project.sentences[0].tts_attempt == 1
@@ -335,7 +339,7 @@ def test_frontend_wires_dub_candidates_and_take_selection():
 
     root = files("asmr_dubber").joinpath("frontend")
     review = root.joinpath("project_review.js").read_text(encoding="utf-8")
-    projects = root.joinpath("projects.js").read_text(encoding="utf-8")
+    editor = root.joinpath("sentence_editor.js").read_text(encoding="utf-8")
     assert "data-candidates" in review and "candidates: 3" in review
     assert "data-take" in review and "projects/take" in review and "data-play-url" in review
-    assert "sentence.tts_candidates = []" in projects
+    assert "discardDub = { tts_file: null, tts_url: null, tts_candidates: [] }" in editor

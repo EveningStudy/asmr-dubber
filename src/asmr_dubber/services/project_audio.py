@@ -32,6 +32,8 @@ _UI_CLEANUP_LOCK = threading.Lock()
 
 _UI_CLEANUP_TIMES: dict[Path, float] = {}
 
+_RECOMMENDED = 3
+
 
 def ui_stage_directory() -> Path:
     """Return the only local directory exposed to Gradio as an output allowlist."""
@@ -142,16 +144,16 @@ def preview_edge_tts_voice(voice: str) -> str:
 
 
 @lru_cache(maxsize=16)
-def _scored_reference_id(
+def _scored_reference_ids(
     source: str,
     stamp: tuple[Any, ...],
     sentence_key: tuple[tuple[str, float, float, str, bool], ...],
     vocals: str = "",
     vocals_stamp: tuple[int, int] | None = None,
-) -> str | None:
+) -> tuple[str, ...]:
     del vocals_stamp
     from ..models import AudioInfo, DubProject, Sentence
-    from ..voice_reference import pick_reference_sentence
+    from ..voice_reference import rank_reference_sentences
 
     stub = DubProject(
         source=AudioInfo(
@@ -172,21 +174,20 @@ def _scored_reference_id(
             for sid, start, end, text, enabled in sentence_key
         ],
     )
-    picked = (
-        pick_reference_sentence(stub, Path(source), vocals=Path(vocals))
-        if vocals
-        else pick_reference_sentence(stub, Path(source))
-    )
-    return picked.id if picked is not None else None
+    ranked = rank_reference_sentences(stub, Path(source), vocals=Path(vocals) if vocals else None)
+    return tuple(sentence.id for sentence in ranked[:_RECOMMENDED])
 
 
-def recommended_reference_id(project, directory: Path) -> str | None:
-    """The line synthesis will pick as voice anchor (F3), cached per source and sentence set."""
+def recommended_reference_ids(project, directory: Path) -> tuple[str, ...]:
+    """The lines best suited as voice anchor (F3), best first; synthesis uses the first.
+
+    Cached per source and sentence set, because scoring reads the audio.
+    """
     source = directory / project.source.path
     try:
         info = source.stat()
     except OSError:
-        return None
+        return ()
     sentence_key = tuple(
         (s.id, s.start_seconds, s.end_seconds, s.source_text, s.enabled) for s in project.sentences
     )
@@ -201,7 +202,7 @@ def recommended_reference_id(project, directory: Path) -> str | None:
                 v_info = vocals.stat()
                 vocals_path = str(vocals)
                 vocals_stamp = (v_info.st_size, v_info.st_mtime_ns)
-    return _scored_reference_id(
+    return _scored_reference_ids(
         str(source),
         (project.source.sha256, info.st_size, info.st_mtime_ns),
         sentence_key,
@@ -210,42 +211,22 @@ def recommended_reference_id(project, directory: Path) -> str | None:
     )
 
 
-def reference_picker(
-    project_path: str, *, include_preview: bool = True
-) -> tuple[list[tuple[str, str]], str | None, str | None]:
-    """Return project sentence choices and a staged preview for the selected anchor."""
+def reference_options(project_path: str) -> dict[str, Any]:
+    """The recommended voice anchors and the one that dubbing will use."""
 
     project, directory = pipeline.reload_project(project_path)
     if not project.sentences:
-        return [], None, None
-
-    recommended_id: str | None = None
+        return {"recommended": [], "selected": None}
+    recommended: tuple[str, ...] = ()
     with suppress(Exception):
-        recommended_id = recommended_reference_id(project, directory)
-    if recommended_id is None:
+        recommended = recommended_reference_ids(project, directory)
+    if not recommended:
         with suppress(Exception):
-            recommended_id = shared_reference_sentence(project).id
-    selected = project.settings.tts_reference_sentence_id or recommended_id
-    choices: list[tuple[str, str]] = []
-    for sentence in project.sentences:
-        duration = sentence.end_seconds - sentence.start_seconds
-        prefix = "★ 推荐 · " if sentence.id == recommended_id else ""
-        warning = "⚠ 过短 · " if duration < 1.5 else ""
-        excerpt = " ".join((sentence.source_text or sentence.zh_text).split())[:42] or "（无文本）"
-        choices.append(
-            (
-                f"{prefix}{warning}{sentence.id} · {duration:.1f}s · {excerpt}",
-                sentence.id,
-            )
-        )
-    valid_ids = {value for _, value in choices}
-    if selected not in valid_ids:
-        selected = choices[0][1]
-    return (
-        choices,
-        selected,
-        reference_preview(project, directory, selected) if include_preview else None,
-    )
+            recommended = (shared_reference_sentence(project).id,)
+    configured = project.settings.tts_reference_sentence_id
+    known = {sentence.id for sentence in project.sentences}
+    selected = configured if configured in known else next(iter(recommended), None)
+    return {"recommended": list(recommended), "selected": selected}
 
 
 def reference_preview(

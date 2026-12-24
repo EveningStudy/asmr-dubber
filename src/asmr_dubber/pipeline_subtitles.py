@@ -205,11 +205,11 @@ def generate_subtitles(
     return srt, lrc, video_output
 
 
-def export_transcript(project: DubProject, project_dir: Path) -> None:
+def dubbing_timeline(project: DubProject, project_dir: Path) -> tuple[int, dict]:
+    """The configured offset and where every finished dub really plays, by sentence."""
+
     from . import pipeline
 
-    exports = project_dir / "exports"
-    exports.mkdir(parents=True, exist_ok=True)
     replacing = (
         project.settings.separation_enabled and project.settings.separation_mix_mode == "replace"
     )
@@ -229,7 +229,7 @@ def export_transcript(project: DubProject, project_dir: Path) -> None:
         else project.settings.chinese_dubbing_timing_mode
     )
     durations = pipeline._replacement_dubbing_durations(project, project_dir) if replacing else None
-    timing_by_id = {
+    return offset_ms, {
         timing.sentence_id: timing
         for timing in pipeline.plan_dubbing_timing(
             project.sentences,
@@ -245,6 +245,14 @@ def export_transcript(project: DubProject, project_dir: Path) -> None:
             end_seconds=project.source.duration_seconds if durations is not None else None,
         )
     }
+
+
+def export_transcript(project: DubProject, project_dir: Path) -> None:
+    from . import pipeline
+
+    exports = project_dir / "exports"
+    exports.mkdir(parents=True, exist_ok=True)
+    offset_ms, timing_by_id = dubbing_timeline(project, project_dir)
     rows = [
         {
             "id": sentence.id,

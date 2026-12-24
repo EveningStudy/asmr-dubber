@@ -1,6 +1,6 @@
 [中文](../MODELSCOPE_UPLOADS.md) | English
 
-[Documentation index](INDEX.md) · [README](../../README.en.md)
+[← Back to the README](../../README.en.md)
 
 # ModelScope artifact maintenance
 

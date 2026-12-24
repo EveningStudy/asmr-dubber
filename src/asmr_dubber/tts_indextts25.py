@@ -63,7 +63,7 @@ def _synthesize_indextts25_batch(
     source = source.resolve()
     command_prefix = tts_backends._indextts25_command(project)
     if command_prefix is None:
-        raise SynthesisError("找不到 IndexTTS-2.5 独立运行环境。请在“设备与模型”中安装或修复。")
+        raise SynthesisError("找不到 IndexTTS-2.5 独立运行环境。请在“设置 → 模型”里安装或修复。")
     model_dir = Path(project.settings.tts_index25_model_path).expanduser().resolve()
     config = Path(project.settings.tts_index25_config_path).expanduser().resolve()
     if config != model_dir / "config.yaml" or not config.is_file():

@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -72,13 +73,21 @@ def cuda_summary() -> dict[str, str | bool | int | None]:
         }
 
 
+def has_cuda_torch() -> bool:
+    """Whether the installed PyTorch is a CUDA build, without the second it takes to load."""
+    try:
+        return "+cu" in version("torch")
+    except PackageNotFoundError:
+        return False
+
+
 def require_cuda() -> None:
     summary = cuda_summary()
     if not summary["available"]:
         raise EnvironmentError(
             "未检测到 PyTorch CUDA。当前 ASR（语音识别）/TTS（语音合成）后端"
             "需要 NVIDIA GPU；"
-            "请在“设备与模型”中重新安装当前后端，或切换 CPU/外部服务后端。"
+            "请在“设置 → 模型”里重新安装当前后端，或切换 CPU/外部服务后端。"
         )
 
 
@@ -136,16 +145,13 @@ def cached_model_path(model_id: str) -> Path | None:
         return complete
 
     try:
-        from huggingface_hub import snapshot_download
-
-        path = snapshot_download(
-            repo_id=model_id,
-            revision=revision,
-            local_files_only=True,
-        )
-    except (ImportError, OSError, ValueError):
+        from huggingface_hub.constants import HF_HUB_CACHE
+    except ImportError:
         return None
-    return _complete_model_snapshot(model_id, Path(path))
+    # Where the Hub client keeps a pinned commit; loading the client itself only to be told
+    # this path would delay the first page.
+    folder = "models--" + model_id.replace("/", "--")
+    return _complete_model_snapshot(model_id, Path(HF_HUB_CACHE, folder, "snapshots", revision))
 
 
 def resolve_model_source(model_id: str) -> str:

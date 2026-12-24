@@ -246,7 +246,7 @@ def _runner(
 ) -> tuple[Any, Callable[[], None]]:
     backend = project.settings.tts_backend
     if backend == "indextts2_5":
-        raise SynthesisError("IndexTTS-2.5 独立运行环境不可用；请在“设备与模型”中安装或修复。")
+        raise SynthesisError("IndexTTS-2.5 独立运行环境不可用；请在“设置 → 模型”里安装或修复。")
     if backend == "indextts2":
         return _load_indextts(project)
     if backend == "indextts2_api":
@@ -369,7 +369,7 @@ def synthesize_with_selected_backend(
             cancel_event,
         )
     if project.settings.tts_backend == "indextts2_5":
-        raise SynthesisError("找不到 IndexTTS-2.5 独立运行环境。请在“设备与模型”中安装或修复。")
+        raise SynthesisError("找不到 IndexTTS-2.5 独立运行环境。请在“设置 → 模型”里安装或修复。")
     if project.settings.tts_backend == "indextts2" and _indextts_command(project) is not None:
         return _synthesize_indextts_cli_batch(
             project,

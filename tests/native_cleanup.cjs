@@ -5,7 +5,7 @@ const {chromium}=require(process.env.ASMR_TEST_PLAYWRIGHT||'playwright');
   const browser=await chromium.launch({headless:true,channel:'msedge'});
   const page=await browser.newPage();
   await page.goto(process.env.ASMR_TEST_URL||'http://127.0.0.1:7860/');
-  await page.locator('#modelDevice b').first().waitFor({state:'attached'});
+  await page.locator('#home input[placeholder]').first().waitFor();
   const token=await page.locator('meta[name="asmr-session"]').getAttribute('content');
   const post=async(route,data)=>{
     const response=await page.request.post(new URL(`/api/${route}`,page.url()).href,{headers:{'X-ASMR-Token':token},data});
@@ -15,7 +15,7 @@ const {chromium}=require(process.env.ASMR_TEST_PLAYWRIGHT||'playwright');
   const plan=await post('storage/scan',{root:storage.root,categories:['rebuild']});
   const bytes=plan.projects.flatMap(p=>Object.values(p.files)).reduce((sum,signature)=>sum+signature[0],0);
   assert(bytes>0,'Export a real project before running this cleanup regression');
-  await page.locator('[data-page="settings"]').click();
+  await page.locator('#home [data-go="settings"]').click();
   await page.locator('#setNav [data-set="storage"]').click();
   await page.locator('[data-clean-category="rebuild"]').click();
   await page.locator('#dialogSubmit').click();

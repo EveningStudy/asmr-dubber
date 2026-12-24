@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import base64
-import json
 import os
-import shutil
-import subprocess
 import threading
-from importlib.resources import files
 from pathlib import Path
 
 import httpx
 import numpy as np
 import pytest
 import soundfile as sf
+from frontend_node import run_in_node
 
 from asmr_dubber.audio import copy_source_verbatim, extract_waveform_peaks, sha256_file
 from asmr_dubber.http_server import Server
@@ -158,109 +155,33 @@ def test_incremental_task_poll_waveform_single_row_save_and_loopback_guards(
         thread.join(3)
 
 
-def test_virtual_scrolling_1200_rows_and_undo_redo_in_node_esm() -> None:
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("Node is required")
-    root = files("asmr_dubber").joinpath("frontend")
-
-    def data_uri(source: str) -> str:
-        return "data:text/javascript;base64," + base64.b64encode(source.encode("utf-8")).decode()
-
-    session_uri = data_uri(root.joinpath("session.js").read_text(encoding="utf-8"))
-    review_src = (
-        root.joinpath("project_review.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-    )
-    review_uri = data_uri(review_src)
-    wave_src = (
-        root.joinpath("waveform_bar.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-    )
-    wave_uri = data_uri(wave_src)
-    editor_src = (
-        root.joinpath("sentence_editor.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-        .replace("'./project_review.js'", json.dumps(review_uri))
-        .replace("'./waveform_bar.js'", json.dumps(wave_uri))
-    )
-    editor_uri = data_uri(editor_src)
-
-    script = f"""
-const dom = new Map();
-function el(id) {{
-  if (!dom.has(id)) {{
-    dom.set(id, {{
-      id, innerHTML: '', textContent: '', disabled: false, scrollTop: 24000, clientHeight: 480,
-      addEventListener() {{}}, classList: {{ contains: () => false }},
-    }});
-  }}
-  return dom.get(id);
-}}
-globalThis.window = {{ devicePixelRatio: 1, getSelection: () => null }};
-globalThis.requestAnimationFrame = (fn) => fn();
-globalThis.document = {{
-  documentElement: {{ lang: 'zh-CN' }},
-  querySelector: (sel) => el(sel),
-  querySelectorAll: () => [],
-  getElementById: (id) => el('#' + id),
-  addEventListener() {{}},
-}};
-const {{ state }} = await import({json.dumps(session_uri)});
-const editor = await import({json.dumps(editor_uri)});
-state.boot = {{ labels: {{}}, locales: {{}} }};
-state.tasks = [];
-const sentences = Array.from({{ length: 1200 }}, (_, i) => ({{
-  id: 's' + String(i + 1).padStart(6, '0'),
-  enabled: true,
-  start_seconds: i * 1.5,
-  end_seconds: i * 1.5 + 1.0,
-  source_text: 'テスト' + i,
-  target_text: '测试' + i,
-  zh_text: '测试' + i,
-  original_audio_enabled: null,
-  original_audio_gain_db: 0,
-  chinese_audio_enabled: true,
-  chinese_audio_gain_db: 0,
-}}));
-state.project = {{ source_language: 'ja', source: {{ duration_seconds: 2000 }}, sentences }};
-
-let savedIds = [];
-editor.initializeSentenceEditor({{
+def test_virtual_scrolling_1200_rows_and_undo_redo_in_node_esm(tmp_path: Path) -> None:
+    run_in_node(
+        tmp_path,
+        """
+const editor = await load('sentence_editor.js');
+const sentences = Array.from({ length: 1200 }, (_, i) => line(i + 1));
+state.project = { source_language: 'ja', source: { duration_seconds: 3000 }, sentences };
+state.picked = new Set();
+const savedIds = [];
+editor.initializeSentenceEditor({
   filteredSentences: () => state.project.sentences,
-  getSelected: () => 's000500',
-  setSelected: () => {{}},
-  saveRows: async (id) => {{ savedIds.push(id || 'all'); }},
-  renderProject: () => {{}},
-  syncBusy: () => {{}},
-  getListenMode: () => 'both',
-}});
-
+  saveRows: async (id) => { savedIds.push(id || 'all'); },
+  renderProject() {}, refreshSentence() {}, syncBusy() {}, deleteSelection() {},
+});
+el('.tablebox').scrollTop = 24000;
 editor.renderVirtualRows(sentences, 's000500');
 const html = el('#rows').innerHTML;
-const renderedDataRows = (html.match(/data-sentence=/g) || []).length;
-if (renderedDataRows > 65 || renderedDataRows < 20) {{
-  throw new Error('Expected virtualized window of ~35-55 rows, got ' + renderedDataRows);
-}}
-if (!html.includes('vs-spacer') || !html.includes('data-play-source=')) {{
-  throw new Error('Missing virtual spacers or source audition buttons');
-}}
+const drawn = (html.match(/data-sentence=/g) || []).length;
+check(drawn >= 20 && drawn <= 65, `Expected a window of the table, got ${drawn} rows`);
+check(html.includes('vs-spacer') && html.includes('data-play-source='), 'Missing spacers or play');
 
-editor.recordFieldUndo('s000001', {{ zh_text: '测试0' }}, {{ zh_text: '修改后' }});
+editor.recordFieldUndo('s000001', { zh_text: '测试1' }, { zh_text: '修改后' });
 sentences[0].zh_text = '修改后';
 await editor.undoEdit();
-if (sentences[0].zh_text !== '测试0') throw new Error('Undo failed: ' + sentences[0].zh_text);
+same(sentences[0].zh_text, '测试1');
 await editor.redoEdit();
-if (sentences[0].zh_text !== '修改后') throw new Error('Redo failed: ' + sentences[0].zh_text);
-"""
-    res = subprocess.run(
-        [node, "--input-type=module", "-"],
-        input=script,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
+same(sentences[0].zh_text, '修改后');
+same(savedIds, ['s000001', 's000001']);
+""",
     )
-    assert res.returncode == 0, res.stderr

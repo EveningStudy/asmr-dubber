@@ -3,6 +3,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from huggingface_hub.file_download import repo_folder_name
 
 from asmr_dubber import __version__, environment
 from asmr_dubber.constants import (
@@ -14,12 +15,19 @@ from asmr_dubber.errors import EnvironmentError
 OPTIONAL_MODEL = "kotoba-tech/kotoba-whisper-v2.2"
 
 
-def test_partial_model_snapshot_is_not_usable(monkeypatch, tmp_path: Path) -> None:
+def _hub_snapshot(monkeypatch, tmp_path: Path) -> Path:
+    """Lay out an empty snapshot the way the Hub client stores a pinned commit."""
     monkeypatch.setattr(environment, "portable_home", lambda: tmp_path / "portable")
-    monkeypatch.setattr(
-        "huggingface_hub.snapshot_download",
-        lambda **_kwargs: str(tmp_path),
-    )
+    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(tmp_path / "hub"))
+    repo = repo_folder_name(repo_id=OPTIONAL_MODEL, repo_type="model")
+    revision = OPTIONAL_ASR_MODEL_REVISIONS[OPTIONAL_MODEL]
+    snapshot = tmp_path / "hub" / repo / "snapshots" / revision
+    snapshot.mkdir(parents=True)
+    return snapshot
+
+
+def test_partial_model_snapshot_is_not_usable(monkeypatch, tmp_path: Path) -> None:
+    _hub_snapshot(monkeypatch, tmp_path)
     assert environment.cached_model_path(OPTIONAL_MODEL) is None
 
 
@@ -27,12 +35,17 @@ def test_complete_model_snapshot_is_usable(monkeypatch, tmp_path: Path) -> None:
     # Substitute tiny expected files so the test verifies completeness logic
     # without creating sparse multi-gigabyte fixtures.
     monkeypatch.setitem(MODEL_REQUIRED_FILES, OPTIONAL_MODEL, {"weight.bin": 3})
-    (tmp_path / "weight.bin").write_bytes(b"abc")
-    monkeypatch.setattr(
-        "huggingface_hub.snapshot_download",
-        lambda **_kwargs: str(tmp_path),
-    )
-    assert environment.cached_model_path(OPTIONAL_MODEL) == tmp_path.resolve()
+    snapshot = _hub_snapshot(monkeypatch, tmp_path)
+    (snapshot / "weight.bin").write_bytes(b"abc")
+    assert environment.cached_model_path(OPTIONAL_MODEL) == snapshot.resolve()
+
+
+@pytest.mark.parametrize(
+    ("installed", "expected"), [("2.11.0+cu130", True), ("2.11.0+cpu", False), ("2.11.0", False)]
+)
+def test_the_torch_build_is_known_without_loading_it(monkeypatch, installed, expected) -> None:
+    monkeypatch.setattr(environment, "version", lambda _name: installed)
+    assert environment.has_cuda_torch() is expected
 
 
 def test_local_transformers_model_rejects_internal_kernel_field(tmp_path: Path) -> None:
@@ -94,7 +107,6 @@ def test_release_files_are_present() -> None:
         "README.md",
         "LICENSE",
         "docs/THIRD_PARTY_NOTICES.md",
-        "docs/INSTALLATION.md",
         "docs/USER_GUIDE.md",
         "docs/CLI.md",
         "docs/RELEASE.md",
@@ -115,13 +127,13 @@ def test_release_files_are_present() -> None:
 
 
 @pytest.mark.parametrize("name", ["ASMR-Dubber.exe"])
-def test_windows_launchers_are_console_executables(name: str) -> None:
+def test_windows_launchers_open_without_a_console(name: str) -> None:
     data = (Path(__file__).parents[1] / name).read_bytes()
     assert data[:2] == b"MZ"
     pe_offset = int.from_bytes(data[0x3C:0x40], "little")
     assert data[pe_offset : pe_offset + 4] == b"PE\0\0"
     subsystem = int.from_bytes(data[pe_offset + 92 : pe_offset + 94], "little")
-    assert subsystem == 3  # IMAGE_SUBSYSTEM_WINDOWS_CUI
+    assert subsystem == 2  # IMAGE_SUBSYSTEM_WINDOWS_GUI: the app has its own window
 
 
 def test_launchers_use_project_portable_home() -> None:

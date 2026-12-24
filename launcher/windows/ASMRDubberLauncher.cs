@@ -1,358 +1,157 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
 using System.Reflection;
-using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
+using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ASMR Dubber")]
-[assembly: AssemblyDescription("ASMR Dubber command-line launcher")]
+[assembly: AssemblyDescription("ASMR Dubber")]
 [assembly: AssemblyCompany("ASMR Dubber contributors")]
 [assembly: AssemblyProduct("ASMR Dubber")]
 [assembly: AssemblyCopyright("Copyright (c) ASMR Dubber contributors")]
-[assembly: AssemblyVersion("3.0.4.0")]
-[assembly: AssemblyFileVersion("3.0.4.0")]
+[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: TargetFramework(".NETFramework,Version=v4.6.2")]
 
 namespace ASMRDubberLauncher
 {
-    internal static partial class Program
+    // Entry point: one instance per program folder, everything else lives in the window.
+    internal static class Program
     {
-        private const string ProductMarker = "asmr-dubber-product-marker";
-        private static Process activeProcess;
-        private static IntPtr jobHandle;
-        private static bool stopping;
-        private static bool ownsPortFile;
-        private static string applicationRoot;
-        private static string localUrl = "http://127.0.0.1:7860";
+        internal static string Root;
 
+        [STAThread]
         private static int Main(string[] args)
         {
-            Console.OutputEncoding = new UTF8Encoding(false);
-            Console.Title = "ASMR Dubber";
-            string root = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
-            applicationRoot = root;
-            string mutexName = "Local\\ASMRDubberPortableLauncher-" + ProjectPathHash(root);
-
+            Root = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
             if (args.Length == 2 && args[0] == "--self-test")
             {
-                WriteSelfTest(root, args[1]);
+                WriteSelfTest(args[1]);
                 return 0;
             }
+            // Development aid: show the window for a server that is already running.
+            string attachUrl = args.Length == 2 && args[0] == "--attach" ? args[1] : null;
+            string identity = PathHash(Root) + (attachUrl == null ? "" : "-attach");
+            string mutexName = "Local\\ASMRDubberPortableLauncher-" + identity;
+            string showName = "Local\\ASMRDubberPortableLauncherShow-" + identity;
+
+            WebViewLibraries.Register(Root);
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+            {
+                Backend.Log("Unhandled: " + e.ExceptionObject);
+            };
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            bool restart;
             bool created;
             using (Mutex mutex = new Mutex(true, mutexName, out created))
             {
                 if (!created)
                 {
-                    Console.WriteLine("ASMR Dubber 已经在运行，正在打开浏览器……");
-                    int runningPort = ReadSavedPort(root);
-                    string runningUrl = UrlForPort(runningPort);
-                    if (ServerResponds(runningUrl))
-                    {
-                        OpenBrowser(runningUrl);
-                    }
-                    else
-                    {
-                        Console.WriteLine("暂时无法确认网页端口，请稍后再运行一次启动器。");
-                    }
+                    ShowRunningInstance(showName);
                     return 0;
                 }
-
-                Console.CancelKeyPress += CancelRequested;
-                InitializeChildProcessJob();
-                try
+                using (EventWaitHandle show = new EventWaitHandle(
+                    false, EventResetMode.AutoReset, showName))
+                using (Backend backend = new Backend(Root, attachUrl))
+                using (MainForm window = new MainForm(backend, show))
                 {
-                    return Run(root);
-                }
-                catch (Exception exception)
-                {
-                    WriteError("启动失败：" + exception.Message);
-                    Console.WriteLine();
-                    if (!Console.IsInputRedirected)
-                    {
-                        Console.WriteLine("按任意键关闭窗口。");
-                        Console.ReadKey(true);
-                    }
-                    return 1;
-                }
-                finally
-                {
-                    StopActiveProcessTree();
-                    if (ownsPortFile)
-                    {
-                        DeleteSavedPort(root);
-                    }
-                    if (jobHandle != IntPtr.Zero)
-                    {
-                        NativeMethods.CloseHandle(jobHandle);
-                        jobHandle = IntPtr.Zero;
-                    }
+                    Application.Run(window);
+                    restart = window.RestartRequested;
                 }
             }
+            if (restart)
+            {
+                Process.Start(Application.ExecutablePath);
+            }
+            return 0;
         }
 
-        private static int Run(string root)
+        private static void ShowRunningInstance(string showName)
         {
-            string runScript = Path.Combine(root, "scripts", "windows", "run-ui.ps1");
-            if (!File.Exists(runScript))
+            NativeShell.AllowSetForegroundWindow(NativeShell.AnyProcess);
+            for (int attempt = 0; attempt < 10; attempt++)
             {
-                throw new FileNotFoundException(
-                    "项目文件不完整。请保持 ASMR-Dubber.exe 位于项目根目录，并重新下载 scripts 目录。");
-            }
-
-            PrintHeader();
-            try
-            {
-                RepairPortablePaths(root);
-            }
-            catch
-            {
-                // Fall through to IsInstalled/setup when an existing venv is damaged.
-            }
-            if (!IsInstalled(root))
-            {
-                WriteInfo("正在准备基础运行环境，模型可在界面内下载……");
-                activeProcess = StartPowerShell(root,
-                    Path.Combine(root, "scripts", "windows", "setup.ps1"), "-Profile Core");
-                activeProcess.WaitForExit();
-                if (activeProcess.ExitCode != 0)
-                    throw new InvalidOperationException("基础环境准备失败，请查看上方日志。");
-                activeProcess = null;
-                RepairPortablePaths(root);
-            }
-
-            int previousPort = ReadSavedPort(root);
-            string previousUrl = UrlForPort(previousPort);
-            if (ServerResponds(previousUrl))
-            {
-                WriteSuccess("检测到已经运行的 ASMR Dubber，正在打开浏览器。");
-                OpenBrowser(previousUrl);
-                return 0;
-            }
-
-            int port = FindAvailablePort(7860, 100);
-            localUrl = UrlForPort(port);
-            SavePort(root, port);
-            ownsPortFile = true;
-
-            Console.WriteLine();
-            WriteInfo("正在启动 ASMR Dubber……");
-            Console.WriteLine("运行期间请保留此终端窗口；按 Ctrl+C 或关闭窗口即可停止。");
-            Console.WriteLine();
-
-            activeProcess = StartPowerShell(
-                root,
-                runScript,
-                "-HostAddress \"127.0.0.1\" -Port " + port);
-            DateTime deadline = DateTime.UtcNow.AddSeconds(90);
-            bool opened = false;
-            while (!activeProcess.HasExited)
-            {
-                if (!opened && ServerResponds(localUrl))
+                EventWaitHandle show;
+                if (EventWaitHandle.TryOpenExisting(showName, out show))
                 {
-                    opened = true;
-                    WriteSuccess("服务已就绪：" + localUrl);
-                    OpenBrowser(localUrl);
+                    using (show) show.Set();
+                    return;
                 }
-                if (!opened && DateTime.UtcNow > deadline)
-                {
-                    WriteError("浏览器自动打开等待超时，请查看上方日志。");
-                    deadline = DateTime.MaxValue;
-                }
-                Thread.Sleep(500);
+                Thread.Sleep(100);
             }
-
-            int exitCode = activeProcess.ExitCode;
-            activeProcess = null;
-            if (stopping)
-            {
-                return 0;
-            }
-            if (exitCode != 0)
-            {
-                WriteError("ASMR Dubber 已退出，退出码 " + exitCode + "。");
-                Console.WriteLine("按任意键关闭窗口。");
-                Console.ReadKey(true);
-            }
-            return exitCode;
+            // The running copy is the console launcher of 3.0 and earlier.
+            MessageBox.Show(
+                T("旧版本还在运行。请先关掉它的黑色窗口，再打开 ASMR-Dubber.exe。",
+                    "The previous version is still running. Close its black console window, then open ASMR-Dubber.exe again."),
+                "ASMR Dubber", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
-        private static void PrintHeader()
-        {
-            Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine("============================================================");
-            Console.WriteLine("ASMR Dubber");
-            Console.WriteLine("============================================================");
-            Console.ResetColor();
-            Console.WriteLine();
-        }
-
-        private static bool IsInstalled(string root)
-        {
-            string python = Path.Combine(
-                root, ".asmr-dubber", "venv", "Scripts", "python.exe");
-            if (!File.Exists(python)
-                || !File.Exists(Path.Combine(
-                    root, ".asmr-dubber", "venv", "Scripts", "asmr-dubber.exe"))
-)
-            {
-                return false;
-            }
-            try
-            {
-                ProcessStartInfo info = new ProcessStartInfo();
-                info.FileName = python;
-                info.Arguments = "-c \"import asmr_dubber.http_server, av, soundfile; from asmr_dubber.edge_tts_client import require_compatible_client; require_compatible_client()\"";
-                info.WorkingDirectory = root;
-                info.UseShellExecute = false;
-                info.CreateNoWindow = true;
-                using (Process check = Process.Start(info))
-                {
-                    if (check == null || !check.WaitForExit(30000))
-                    {
-                        if (check != null) check.Kill();
-                        return false;
-                    }
-                    return check.ExitCode == 0;
-                }
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static void RepairPortablePaths(string root)
-        {
-            string python = Path.Combine(
-                root, ".asmr-dubber", "venv", "Scripts", "python.exe");
-            if (!File.Exists(python))
-            {
-                return;
-            }
-            string runCli = Path.Combine(root, "scripts", "windows", "run-cli.ps1");
-            if (!File.Exists(runCli))
-            {
-                return;
-            }
-            using (Process repair = StartPowerShell(root, runCli, "--help"))
-            {
-                if (!repair.WaitForExit(90000))
-                {
-                    repair.Kill();
-                    throw new TimeoutException("项目内部可移动路径修复超时。");
-                }
-                if (repair.ExitCode != 0)
-                {
-                    throw new InvalidOperationException(
-                        "项目内部可移动路径修复失败，请查看日志后重新启动。");
-                }
-            }
-        }
-
-        private static Process StartPowerShell(
-            string root,
-            string script,
-            string extraArguments)
-        {
-            string powershell = FindPowerShell();
-            if (string.IsNullOrEmpty(powershell))
-            {
-                throw new FileNotFoundException(
-                    "找不到 PowerShell 7 或 Windows 自带的 PowerShell。");
-            }
-
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.FileName = powershell;
-            startInfo.Arguments =
-                "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "
-                + Quote(script)
-                + (string.IsNullOrEmpty(extraArguments) ? "" : " " + extraArguments);
-            startInfo.WorkingDirectory = root;
-            startInfo.UseShellExecute = false;
-            startInfo.CreateNoWindow = false;
-
-            Process process = Process.Start(startInfo);
-            if (process == null)
-            {
-                throw new InvalidOperationException("无法启动内部 PowerShell 进程。");
-            }
-            if (jobHandle != IntPtr.Zero)
-            {
-                NativeMethods.AssignProcessToJobObject(jobHandle, process.Handle);
-            }
-            return process;
-        }
-
-        internal static string FindPowerShell()
-        {
-            string programFiles = Environment.GetFolderPath(
-                Environment.SpecialFolder.ProgramFiles);
-            string pwsh = Path.Combine(programFiles, "PowerShell", "7", "pwsh.exe");
-            if (File.Exists(pwsh))
-            {
-                return pwsh;
-            }
-
-            string system = Environment.GetFolderPath(
-                Environment.SpecialFolder.System);
-            string windowsPowerShell = Path.Combine(
-                system, "WindowsPowerShell", "v1.0", "powershell.exe");
-            return File.Exists(windowsPowerShell) ? windowsPowerShell : null;
-        }
-
-        private static bool ServerResponds(string url)
+        internal static void OpenExternal(string target)
         {
             try
             {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url + "/");
-                request.Method = "GET";
-                request.Timeout = 1000;
-                request.ReadWriteTimeout = 1000;
-                request.AutomaticDecompression =
-                    DecompressionMethods.GZip | DecompressionMethods.Deflate;
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-                {
-                    if ((int)response.StatusCode < 200 || (int)response.StatusCode >= 400)
-                    {
-                        return false;
-                    }
-                    using (StreamReader reader = new StreamReader(
-                        response.GetResponseStream(), Encoding.UTF8, true))
-                    {
-                        string body = reader.ReadToEnd();
-                        return body.IndexOf(ProductMarker, StringComparison.Ordinal) >= 0;
-                    }
-                }
+                Process.Start(target);
             }
-            catch
+            catch (Exception exception)
             {
-                return false;
+                Backend.Log("Could not open " + target + ": " + exception.Message);
             }
         }
 
-        private static void OpenBrowser(string url)
+        // The interface preferences are written by the program itself (interface.json).
+        private static string Preference(string pattern)
         {
-            string preferences = Path.Combine(applicationRoot, ".asmr-dubber", "config", "interface.json");
-            if (File.Exists(preferences) && System.Text.RegularExpressions.Regex.IsMatch(
-                File.ReadAllText(preferences), "\"open_browser\"\\s*:\\s*false")) return;
             try
             {
-                Process.Start(url);
+                string text = File.ReadAllText(
+                    Path.Combine(Root, ".asmr-dubber", "config", "interface.json"));
+                Match match = Regex.Match(text, pattern);
+                return match.Success ? match.Groups[1].Value : "";
             }
-            catch
+            catch (IOException)
             {
-                Console.WriteLine("请在浏览器中打开：" + url);
+                return "";
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return "";
             }
         }
 
-        private static string ProjectPathHash(string root)
+        internal static bool English
         {
-            string normalized = root.TrimEnd(Path.DirectorySeparatorChar)
-                .ToUpperInvariant();
+            get { return Preference("\"ui_language\"\\s*:\\s*\"(\\w+)\"") == "en"; }
+        }
+
+        internal static bool BrowserMode
+        {
+            get { return Preference("\"ui_mode\"\\s*:\\s*\"(\\w+)\"") == "browser"; }
+        }
+
+        internal static string Theme
+        {
+            get { return Preference("\"ui_theme\"\\s*:\\s*\"(\\w+)\""); }
+        }
+
+        internal static bool OpensBrowser
+        {
+            get { return Preference("\"open_browser\"\\s*:\\s*(\\w+)") != "false"; }
+        }
+
+        internal static string T(string chinese, string english)
+        {
+            return English ? english : chinese;
+        }
+
+        internal static string PathHash(string value)
+        {
+            string normalized = value.TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant();
             using (SHA256 algorithm = SHA256.Create())
             {
                 byte[] digest = algorithm.ComputeHash(Encoding.UTF8.GetBytes(normalized));
@@ -365,121 +164,22 @@ namespace ASMRDubberLauncher
             }
         }
 
-        private static string PortFile(string root)
+        private static void WriteSelfTest(string destination)
         {
-            return Path.Combine(root, ".asmr-dubber", "runtime", "ui-port.txt");
-        }
-
-        private static int ReadSavedPort(string root)
-        {
-            try
-            {
-                int port;
-                if (int.TryParse(File.ReadAllText(PortFile(root)).Trim(), out port)
-                    && port > 0 && port <= 65535)
-                {
-                    return port;
-                }
-            }
-            catch
-            {
-                // The first launch has no port marker yet.
-            }
-            return 7860;
-        }
-
-        private static void SavePort(string root, int port)
-        {
-            string path = PortFile(root);
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, port.ToString(), new UTF8Encoding(false));
-        }
-
-        private static void DeleteSavedPort(string root)
-        {
-            try
-            {
-                File.Delete(PortFile(root));
-            }
-            catch
-            {
-                // A stale marker is harmless because every reuse verifies the page marker.
-            }
-        }
-
-        private static string UrlForPort(int port)
-        {
-            return "http://127.0.0.1:" + port;
-        }
-
-        private static int FindAvailablePort(int first, int count)
-        {
-            for (int port = first; port < first + count && port <= 65535; port++)
-            {
-                TcpListener listener = null;
-                try
-                {
-                    listener = new TcpListener(IPAddress.Loopback, port);
-                    listener.Start();
-                    return port;
-                }
-                catch (SocketException)
-                {
-                    // Try the next port.
-                }
-                finally
-                {
-                    if (listener != null)
-                    {
-                        listener.Stop();
-                    }
-                }
-            }
-            throw new InvalidOperationException("找不到可用的本机网页端口（7860–7959）。");
-        }
-
-        private static string Quote(string value)
-        {
-            return "\"" + value.Replace("\"", "\\\"") + "\"";
-        }
-
-        private static void WriteInfo(string message)
-        {
-            Console.ForegroundColor = ConsoleColor.Cyan;
-            Console.WriteLine(message);
-            Console.ResetColor();
-        }
-
-        private static void WriteSuccess(string message)
-        {
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine(message);
-            Console.ResetColor();
-        }
-
-        private static void WriteError(string message)
-        {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.Error.WriteLine(message);
-            Console.ResetColor();
-        }
-
-        private static void WriteSelfTest(string root, string destination)
-        {
-            string run = Path.Combine(root, "scripts", "windows", "run-ui.ps1");
-            string frontend = Path.Combine(root, "src", "asmr_dubber", "frontend", "index.html");
+            WebViewLibraries.Register(Root);
             string result = string.Join(
                 Environment.NewLine,
                 new[]
                 {
-                    "root=" + root,
-                    "run=" + File.Exists(run),
-                    "frontend=" + File.Exists(frontend),
-                    "installed=" + IsInstalled(root),
-                    "powershell=" + (FindPowerShell() ?? ""),
+                    "root=" + Root,
+                    "run=" + File.Exists(Path.Combine(Root, "scripts", "windows", "run-ui.ps1")),
+                    "frontend=" + File.Exists(
+                        Path.Combine(Root, "src", "asmr_dubber", "frontend", "index.html")),
+                    "installed=" + new Backend(Root, null).IsInstalled(),
+                    "powershell=" + (Backend.FindPowerShell() ?? ""),
+                    "webview=" + WebViewLibraries.RuntimeVersion(),
                 });
             File.WriteAllText(destination, result, new UTF8Encoding(false));
         }
-
     }
 }

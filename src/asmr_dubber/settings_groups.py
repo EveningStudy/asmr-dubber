@@ -21,7 +21,7 @@ class MixVariantSettings(BaseModel):
     mode: Literal["bilingual", "replace"] = "bilingual"
     dubbing_offset_ms: int = 500
     max_auto_speed: float = 1.4
-    timing_mode: Literal["fit_window", "sequential", "fit_then_shift"] = "fit_window"
+    timing_mode: Literal["fit_window", "sequential", "fit_then_shift"] = "fit_then_shift"
     gain_db: float = 0.0
     normalize_loudness: bool = True
     match_source_loudness: bool = True
@@ -52,7 +52,7 @@ class MixSettingsGroup(BaseModel):
     mix_peak_protection: bool = True
     mix_peak_limit_dbfs: float = -1.0
     mix_output_mode: Literal["mixed", "stem", "both"] = "both"
-    spatial_rtf_enabled: bool = False
+    spatial_rtf_enabled: bool = True
     spatial_rtf_strength: float = 1.0
     spatial_rtf_level_strength: float = 0.7
     spatial_rtf_color_strength: float = 0.35
@@ -173,6 +173,7 @@ _REPLACEMENT_VARIANT_MAP = {
     "dubbing_offset_ms": "replacement_dubbing_offset_ms",
     "max_auto_speed": "replacement_max_auto_speed",
     "timing_mode": "replacement_timing_mode",
+    "shorten_long_lines": "replacement_shorten_long_lines",
     "gain_db": "replacement_chinese_gain_db",
     "normalize_loudness": "replacement_normalize_chinese_loudness",
     "match_source_loudness": "replacement_match_source_loudness",

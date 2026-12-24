@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -12,9 +13,10 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
-from .errors import SynthesisError
+from .errors import OperationCancelledError, SynthesisError
 from .filtering import has_speakable_text
 from .hashing import cached_sha256_file
+from .model_registry import TTS_BACKENDS
 from .models import DubProject, ProjectSettings, Sentence
 from .task_control import CancellationSignal, check_cancelled
 from .voice_reference import (
@@ -405,7 +407,13 @@ def valid_tts_cache(project: DubProject, sentence: Sentence, directory: Path) ->
     return _readable_audio(str(path), stat.st_size, stat.st_mtime_ns)
 
 
+logger = logging.getLogger(__name__)
 _QC_RETRIES = 2
+# Short lines give the model little context, so they are misread more often and each redo
+# still helps: of 30 real lines 13 were right at once, 22 after two redos, 25 after four.
+# Longer lines gained nothing after the second.
+_SHORT_LINE_RETRIES = 4
+_SHORT_LINE_UNITS = {"zh": 6, "en": 3}
 _SPOKEN_UNITS = re.compile(r"[\w\u3040-\u30ff\u3400-\u9fff]", re.UNICODE)
 _EN_WORD_UNITS = re.compile(r"[A-Za-z0-9']+")
 
@@ -437,7 +445,53 @@ class _InspectedTake:
         )
 
     def badness(self) -> tuple[bool, float]:
-        return self.broken, self.cer if self.cer is not None else 0.0
+        if self.cer is not None:
+            return self.broken, self.cer
+        # Flagged without a measurement: a redo nobody could listen to never beats a measured one.
+        return self.broken, float("inf") if self.warning else 0.0
+
+
+def _spoken_units(text: str, language: str) -> int:
+    pattern = _EN_WORD_UNITS if language == "en" else _SPOKEN_UNITS
+    return len(pattern.findall(text))
+
+
+def _retry_limit(text: str, language: str) -> int:
+    short = _spoken_units(text, language) <= _SHORT_LINE_UNITS.get(language, 0)
+    return _SHORT_LINE_RETRIES if short else _QC_RETRIES
+
+
+CHECK_DID_NOT_RUN = "配音检查没能运行，可能是内存或显存不够；这次没有检查读音"
+
+
+RETRY_FAILED = "重配没能完成，保留已经配好的版本"
+_TAKE_FIELDS = (
+    "tts_attempt",
+    "tts_file",
+    "tts_duration_seconds",
+    "tts_cache_key",
+    "reference_file",
+    "tts_warning",
+    "status",
+    "error",
+)
+
+
+def _restore(sentence: Sentence, take: dict[str, Any]) -> None:
+    for name, value in take.items():
+        setattr(sentence, name, value)
+
+
+def _nothing_was_heard(project: DubProject, takes: dict[str, list[_InspectedTake]]) -> bool:
+    """Whether the check model is installed and yet not one line could be listened to."""
+
+    from .dub_qc import dub_check_ready
+
+    if not project.settings.tts_asr_quality_check or not dub_check_ready():
+        return False
+    heard = [take for history in takes.values() for take in history if not take.broken]
+    # A lone interjection is skipped on purpose.
+    return len(heard) >= 3 and all(take.cer is None for take in heard)
 
 
 def _keep_best_take(directory: Path, sentence: Sentence, history: list[_InspectedTake]) -> None:
@@ -478,11 +532,7 @@ def dub_problem(path: Path, text: str, target_language: str = "zh") -> str | Non
         data, _rate = sf.read(path, dtype="float32", always_2d=True)
     except (OSError, RuntimeError):
         return "无法读取配音文件"
-    units = (
-        len(_EN_WORD_UNITS.findall(text))
-        if target_language == "en"
-        else len(_SPOKEN_UNITS.findall(text))
-    )
+    units = _spoken_units(text, target_language)
     level = float(np.sqrt(np.mean(np.square(data, dtype=np.float64)))) if data.size else 0.0
     if level < 10 ** (-60 / 20):
         return "配音几乎没有声音"
@@ -568,10 +618,12 @@ def synthesize_sentences(
     from .asr import recognition_session
     from .dub_qc import dub_asr_check
 
+    # Online voices are paid per line: a misreading is marked there, not redone.
+    redo_misread = TTS_BACKENDS[settings.tts_backend].runtime == "command"
     first_attempt = {sentence.id: sentence.tts_attempt for sentence in project.sentences}
     takes: dict[str, list[_InspectedTake]] = {}
     inspect_ids: set[str] | None = requested
-    for _round in range(_QC_RETRIES + 1):
+    for _round in range(max(_QC_RETRIES, _SHORT_LINE_RETRIES) + 1):
         check_cancelled(cancel_event)
         if settings.tts_asr_quality_check:
             _evict_tts_daemons_if_low_vram(4.5)
@@ -604,41 +656,54 @@ def synthesize_sentences(
                 cer = None
                 if warning is None and settings.tts_asr_quality_check:
                     warning, cer = dub_asr_check(path, expected, settings)
+                earlier = takes.get(sentence.id, [])
+                unheard = warning is None and cer is None and bool(earlier)
+                if unheard and earlier[-1].cer is not None:
+                    warning = earlier[-1].warning  # a redo that was not checked is not a pass
                 sentence.tts_warning = warning
                 takes.setdefault(sentence.id, []).append(_InspectedTake.of(sentence, broken, cer))
-                if sentence.tts_warning and used < _QC_RETRIES:
+                limit = _retry_limit(expected, settings.tts_target_language)
+                if (
+                    sentence.tts_warning
+                    and not unheard
+                    and used < limit
+                    and (broken or redo_misread)
+                ):
                     retry.append(sentence)
+        if _round == 0 and _nothing_was_heard(project, takes):
+            logger.warning(CHECK_DID_NOT_RUN)
+            if progress:
+                progress(CHECK_DID_NOT_RUN, 0, 0)
         if not retry:
             break
         check_cancelled(cancel_event)
-        snapshots: dict[
-            str,
-            tuple[
-                int, str | None, float | None, str | None, str | None, str | None, Any, str | None
-            ],
-        ] = {}
+        snapshots = {
+            sentence.id: {name: getattr(sentence, name) for name in _TAKE_FIELDS}
+            for sentence in retry
+        }
         for sentence in retry:
-            snapshots[sentence.id] = (
-                sentence.tts_attempt,
-                sentence.tts_file,
-                sentence.tts_duration_seconds,
-                sentence.tts_cache_key,
-                sentence.reference_file,
-                sentence.tts_warning,
-                sentence.status,
-                sentence.error,
-            )
             sentence.tts_attempt += 1
         if progress:
             progress(f"配音自动检查：{len(retry)} 句不合格，换随机种子重新生成", 0, len(retry))
-        again = synthesize_with_selected_backend(
-            project,
-            project_dir,
-            source,
-            force=True,
-            sentence_ids=[sentence.id for sentence in retry],
-            **options,
-        )
+        try:
+            again = synthesize_with_selected_backend(
+                project,
+                project_dir,
+                source,
+                force=True,
+                sentence_ids=[sentence.id for sentence in retry],
+                **options,
+            )
+        except OperationCancelledError:
+            raise
+        except SynthesisError as exc:
+            # Every line already has a usable take; a better one is not worth losing them.
+            logger.warning("%s：%s", RETRY_FAILED, exc)
+            if progress:
+                progress(RETRY_FAILED, 0, 0)
+            for sentence in retry:
+                _restore(sentence, snapshots[sentence.id])
+            break
         next_inspect_ids: set[str] = set()
         restored_ids: set[str] = set()
         for sentence in retry:
@@ -653,16 +718,7 @@ def synthesize_sentences(
             if valid_new:
                 next_inspect_ids.add(sentence.id)
             else:
-                (
-                    sentence.tts_attempt,
-                    sentence.tts_file,
-                    sentence.tts_duration_seconds,
-                    sentence.tts_cache_key,
-                    sentence.reference_file,
-                    sentence.tts_warning,
-                    sentence.status,
-                    sentence.error,
-                ) = snapshots[sentence.id]
+                _restore(sentence, snapshots[sentence.id])
                 restored_ids.add(sentence.id)
         # A retry that could not produce a new take keeps the earlier, usable one;
         # it is not a missing line, so it must not fail the whole run.

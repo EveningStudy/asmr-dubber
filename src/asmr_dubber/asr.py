@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import gc
 import logging
 import math
 import shutil
@@ -41,6 +40,7 @@ from .asr_runners import (
     _transcribe_kotoba_whisper as _transcribe_kotoba_whisper,
 )
 from .constants import PROJECT_ROOT as PROJECT_ROOT
+from .cuda_memory import release_cuda_memory
 from .environment import (
     cached_model_path as cached_model_path,
 )
@@ -263,15 +263,7 @@ def _finish_tokens(
 def _cleanup_cuda(force: bool = False) -> None:
     if not force and _REVIEW_MODELS.get() is not None:
         return
-    gc.collect()
-    try:
-        import torch
-
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-            torch.cuda.synchronize()
-    except ImportError:
-        pass
+    release_cuda_memory()
 
 
 def _crispasr_payload_tokens(

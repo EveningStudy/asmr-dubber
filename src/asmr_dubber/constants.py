@@ -6,6 +6,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 PROJECT_SCHEMA_VERSION = 4
 DEFAULT_ALIGNER_MODEL = "Qwen/Qwen3-ForcedAligner-0.6B"
+# Listens to every dub and compares it with the text.
+DUB_CHECK_MODEL = "Qwen/Qwen3-ASR-1.7B"
 ASMR_VAD_MODEL = "TransWithAI/Whisper-Vad-EncDec-ASMR-onnx"
 RECOMMENDED_ASR_BACKEND = "anime_whisper"
 RECOMMENDED_ASR_MODEL = "litagin/anime-whisper"
@@ -21,13 +23,16 @@ DEFAULT_ASR_REVIEW_MODELS = (
     DEFAULT_ASR_REVIEW_TEXT_PRIORITY,
     "kotoba_whisper|kotoba-tech/kotoba-whisper-v2.2",
 )
-DEFAULT_TRANSLATION_MODEL = "deepseek-v4-flash"
+DEFAULT_TRANSLATION_MODEL = "deepseek-flash"
 RECOMMENDED_TTS_BACKEND = "indextts2"
 RECOMMENDED_TTS_MODEL = "IndexTTS2"
-DEFAULT_INDEXTTS_EMOTION_WEIGHT = 0.5
+# Reads more accurately, but needs a card with this much memory to be comfortable.
+LARGE_GPU_TTS_BACKEND = "indextts2_5"
+LARGE_GPU_TTS_VRAM_GB = 9.5  # a "10 GB" card reports slightly less
+DEFAULT_INDEXTTS_EMOTION_WEIGHT = 0.45
 DEFAULT_CHINESE_DUBBING_OFFSET_MS = 500
 DEFAULT_CHINESE_MAX_AUTO_SPEED = 1.4
-DEFAULT_CHINESE_RELATIVE_LOUDNESS_DB = -8.0
+DEFAULT_CHINESE_RELATIVE_LOUDNESS_DB = -4.0
 MAX_CHINESE_AUTO_SPEED = 4.0
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEFAULT_ASR_REVIEW_PROMPT = """你是语音识别结果复核员。

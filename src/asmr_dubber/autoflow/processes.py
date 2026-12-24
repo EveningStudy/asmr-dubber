@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -138,7 +139,15 @@ def run_ffmpeg(paths: ToolPaths, arguments: list[str], *, cwd: Path | None = Non
         "-y",
         *arguments,
     ]
-    run_process(command, cwd=cwd)
+    tail: list[str] = []
+    try:
+        run_process(command, cwd=cwd, tail=tail)
+    except VideoPreparerError as exc:
+        if not any("Invalid data found" in line for line in tail):
+            raise
+        named = re.search(r"Error opening input file (.+?)\.?$", "\n".join(tail), re.MULTILINE)
+        name = f"“{Path(named.group(1)).name}”" if named else "其中一个文件"
+        raise VideoPreparerError(f"无法读取{name}，文件可能已损坏，或不是音视频。") from exc
 
 
 def audio_duration_samples(paths: ToolPaths, media: Path) -> int:

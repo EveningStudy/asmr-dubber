@@ -56,6 +56,7 @@ LLM_REVISION_PROVIDERS = frozenset(
         "gemini",
         "openai_compatible",
         "sensenova",
+        "local_llm",
     }
 )
 MACHINE_REVISION_ERROR = (
@@ -379,6 +380,10 @@ def revise_translations(
 
     def request(chunk: TranslationChunk, attempts: int) -> dict[str, RevisionItem]:
         expected = [item.id for item in chunk.sentences]
+        translator.expected_reply = (
+            "revisions",
+            [(item.id, item.source_text) for item in chunk.sentences],
+        )
         context = _context_for_chunk(sentences, chunk, context_sentences) if send_context else "[]"
         deepseek_tokens = (
             translator._initial_max_tokens(chunk.sentences, include_existing_zh=True)

@@ -34,12 +34,19 @@ VALID_SENTENCE_STATUSES: frozenset[str] = frozenset(
     }
 )
 
-PRE_2_3_SETTINGS: dict[str, Any] = {
+# What a project meant by leaving a setting out: the default at the time it was saved.
+UNSAVED_SETTINGS: dict[str, Any] = {
     "reference_audio_mode": "legacy",
     "tts_normalize_pauses": False,
     "tts_fit_source_duration": False,
     "tts_dual_voice_anchor": False,
     "tts_spoken_normalization": False,
+    "tts_asr_quality_check": False,
+    "tts_index_emo_alpha": 0.5,
+    "spatial_rtf_enabled": False,
+    "chinese_relative_loudness_db": -8.0,
+    "chinese_line_peak_dbfs": -9.0,
+    "replacement_shorten_long_lines": False,
 }
 
 
@@ -310,7 +317,7 @@ def migrate_project_payload(data: dict[str, Any]) -> dict[str, Any]:
             if _is_legacy_builtin_translation_prompt(prompt):
                 updated_settings["translation_prompt"] = ""
         legacy = {
-            key: value for key, value in PRE_2_3_SETTINGS.items() if key not in updated_settings
+            key: value for key, value in UNSAVED_SETTINGS.items() if key not in updated_settings
         }
         if legacy or updated_settings != settings:
             payload["settings"] = {**updated_settings, **legacy}

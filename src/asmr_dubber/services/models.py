@@ -10,10 +10,12 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from .. import local_translation
 from .. import runtime_manager as runtime
 from ..constants import (
     ASMR_VAD_MODEL,
     DEFAULT_ALIGNER_MODEL,
+    DUB_CHECK_MODEL,
     OPTIONAL_ASR_MODEL_REVISIONS,
     PROJECT_ROOT,
 )
@@ -38,6 +40,12 @@ SEPARATION_MODELS = {
 }
 # Optional models: repository, model pack, required runtime modules, and Python extra.
 OPTIONAL_MODELS = {
+    "dub_check": (
+        DUB_CHECK_MODEL,
+        "qwen3-asr-1.7b",
+        ("qwen_asr",),
+        "asr-forced-aligner",
+    ),
     "asmr_vad": (
         ASMR_VAD_MODEL,
         "whisper-vad-asmr-onnx",
@@ -112,7 +120,9 @@ def model_storage(settings):
 
 def recommended_models():
     choice = onboarding.recommendation()
-    return [entry["id"] for entry in (choice["asr"], choice["tts"]) if entry["id"]]
+    wanted = [entry["id"] for entry in (choice["asr"], choice["tts"]) if entry["id"]]
+    # Only useful next to a local dubbing model.
+    return [*wanted, "dub_check"] if choice["tts"]["id"] else wanted
 
 
 def catalog():
@@ -151,25 +161,60 @@ def catalog():
                 "recommended": spec.id in recommended_set,
             }
         )
-    for identifier, name, status in (
-        ("asmr_vad", "ASMR 语音检测", runtime.asmr_vad_status()),
-        ("qwen_aligner", "Qwen3 时间对齐", runtime.forced_aligner_status()),
+    ready_translation = local_translation.installed_model_ids()
+    items.extend(
+        {
+            "id": model.id,
+            "name": model.label,
+            "group": "翻译",
+            "description": model.help,
+            "detail": "",
+            "state": "ready" if model.id in ready_translation else "missing",
+            "disk_gb": round(model.size / 1e9, 1),
+            "vram_gb": model.vram_gb,
+        }
+        for model in local_translation.MODELS.values()
+    )
+    for identifier, name, purpose, disk_gb, status in (
+        (
+            "dub_check",
+            "配音检查",
+            "配完每句回听一遍，读错的自动重配",
+            4.7,
+            runtime.dub_check_status(),
+        ),
+        (
+            "asmr_vad",
+            "ASMR 语音检测",
+            "切分耳语和轻声，几个识别模型会用到",
+            None,
+            runtime.asmr_vad_status(),
+        ),
+        (
+            "qwen_aligner",
+            "Qwen3 时间对齐",
+            "给没有时间的台词对上时间",
+            None,
+            runtime.forced_aligner_status(),
+        ),
     ):
         items.append(
             {
                 "id": identifier,
                 "name": name,
                 "group": "可选",
-                "description": status.detail,
+                "description": purpose,
+                "detail": status.detail,
                 "state": status.state,
-                "disk_gb": None,
+                "disk_gb": disk_gb,
                 "vram_gb": None,
+                "recommended": identifier in recommended_set,
             }
         )
-    for identifier, name in (
-        ("separation_roformer", "人声分离 · Mel-Band RoFormer"),
-        ("separation_demucs", "人声分离 · Demucs"),
-        ("separation_demucs_ft", "人声分离 · Demucs FT"),
+    for identifier, name, purpose in (
+        ("separation_roformer", "人声分离 · Mel-Band RoFormer", "做完全配音要用，推荐"),
+        ("separation_demucs", "人声分离 · Demucs", "做完全配音的另一种选择"),
+        ("separation_demucs_ft", "人声分离 · Demucs FT", "比 Demucs 细，更慢"),
     ):
         model = SEPARATION_MODELS[identifier]
         recorded = separation_files(model)
@@ -182,7 +227,8 @@ def catalog():
                 "name": name,
                 "model": model,
                 "group": "可选",
-                "description": local_install_status(model),
+                "description": purpose,
+                "detail": local_install_status(model),
                 "state": "ready" if installed else "missing",
                 "disk_gb": None,
                 "vram_gb": None,
@@ -291,12 +337,13 @@ def _download(request, report, token):
     identifier = request["model"]
     if identifier == "recommended":
         results = [
-            runtime.install_backend(
-                backend, progress=report, log_callback=report, cancel_event=token
-            )
-            for backend in recommended_models()
+            _download({"model": model}, report, token)["message"] for model in recommended_models()
         ]
         return {"message": "\n".join(results)}
+    if identifier in local_translation.MODELS:
+        return {
+            "message": local_translation.install(identifier, log=report, cancelled=token.is_set)
+        }
     if identifier.startswith("separation_"):
         return {
             "message": prepare_local_model(
@@ -311,6 +358,8 @@ def _download(request, report, token):
         if any(importlib.util.find_spec(module) is None for module in modules):
             report(f"正在安装可选模型运行依赖：{extra}")
             _install_optional_extra(extra, report, token)
+        if cached_model_path(model) is not None:
+            return {"message": "模型已安装。"}
         from ..model_pack_download import prepare_remote_model_pack
         from ..model_packs import import_model_pack
 
@@ -404,6 +453,8 @@ def remove(identifier):
         )
         if runtime_root.exists():
             candidates.append(runtime_root)
+    elif identifier in local_translation.MODELS:
+        candidates.extend(local_translation.removable_paths(identifier))
     elif identifier in OPTIONAL_MODELS:
         path = cached_model_path(OPTIONAL_MODELS[identifier][0])
         if path:

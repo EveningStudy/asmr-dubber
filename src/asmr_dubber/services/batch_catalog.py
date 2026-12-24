@@ -169,13 +169,13 @@ def _track_items(scan: ScanResult, sources: list[engine.AudioSource]) -> list[di
         timing_choices = [
             {
                 "value": engine.TRANSCRIPT_MODE_DIRECT,
-                "label": "完全采用字幕文字和时间轴（不运行 ASR）",
+                "label": "文字和时间都用字幕的",
                 "selected": selected_mode == engine.TRANSCRIPT_MODE_DIRECT,
                 "disabled": not selected_timed,
             },
             {
                 "value": engine.TRANSCRIPT_MODE_ASR_RECONCILE,
-                "label": "运行 ASR 重新定时，只采用台本文字",
+                "label": "识别出时间，文字用台本的",
                 "selected": selected_mode == engine.TRANSCRIPT_MODE_ASR_RECONCILE,
                 "disabled": False,
             },

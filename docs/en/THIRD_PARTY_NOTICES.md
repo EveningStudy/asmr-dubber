@@ -1,6 +1,6 @@
 [中文](../THIRD_PARTY_NOTICES.md) | English
 
-[Documentation index](INDEX.md) · [README](../../README.en.md)
+[← Back to the README](../../README.en.md)
 
 # Third-party software, models and services
 
@@ -28,7 +28,18 @@ Conversion, quantization and mirroring do not remove attribution or redistributi
 
 [IndexTTS2 and IndexTTS-2.5](https://github.com/index-tts/index-tts) have separate upstream model-use terms, including the bilibili Model Use License Agreement. They are not relicensed under this application's MIT license. Read the pinned artifact's `LICENSE`, `LICENSE_ZH.txt` and notices before installation or redistribution; do not infer unrestricted commercial rights from public download availability.
 
+## Offline translation
+
+| Component | Upstream | License stated upstream |
+|---|---|---|
+| llama.cpp | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT; a pinned official Vulkan build is downloaded |
+| Index-Translate 9B | [IndexTeam/Index-Translate-9B-GGUF](https://huggingface.co/IndexTeam/Index-Translate-9B-GGUF) | Apache-2.0 |
+
+Both are fetched only when you click Download and are not shipped with the app.
+
 ## Runtimes and media
+
+The Windows launcher ships three runtime files of the Microsoft Edge WebView2 SDK (`launcher/windows/webview2/`, BSD-style license, see `LICENSE.txt` in the same folder). The WebView2 runtime itself is part of Windows and is not distributed here.
 
 uv, CPython/python-build-standalone, FFmpeg, PyTorch/TorchAudio, Transformers, ONNX Runtime, CTranslate2, edge-tts and dependencies in `pyproject.toml`/`uv.lock` retain their own licenses. FFmpeg obligations depend on actual build/linkage. Preserve all packaged notices. Generate a final artifact inventory when redistributing runtimes or wheelhouses.
 

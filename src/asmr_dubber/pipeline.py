@@ -404,6 +404,7 @@ def _translate_project_impl(
     overwrite_edited: bool = False,
     sentence_ids: list[str] | None = None,
     compress: bool = False,
+    spoken_rate: float | None = None,
 ) -> None:
     check_cancelled(cancel_event)
     require_supported_platform()
@@ -474,7 +475,8 @@ def _translate_project_impl(
         export_transcript(project, project_dir)
 
     budget_key = "max_words" if project.settings.tts_target_language == "en" else "max_chars"
-    budget_rate = (
+    # ``spoken_rate`` was measured on the finished dub; the setting is an estimate.
+    budget_rate = spoken_rate or (
         (
             project.settings.translation_chars_per_second
             if project.settings.tts_target_language != "en"
@@ -703,6 +705,8 @@ def _synthesize_project_unlocked(
     progress: Progress | None = None,
     cancel_event: CancellationSignal | None = None,
 ) -> None:
+    from .dub_fit import shorten_long_lines, shortens_long_lines
+
     with measure_stage(
         project_dir,
         "tts",
@@ -727,6 +731,7 @@ def _synthesize_project_unlocked(
             )
             for sentence in project.sentences
         )
+        earlier = {sentence.id: sentence.tts_cache_key for sentence in project.sentences}
         _synthesize_project_impl(
             project,
             project_dir,
@@ -735,6 +740,24 @@ def _synthesize_project_unlocked(
             progress=progress,
             cancel_event=cancel_event,
         )
+        if sentence_ids is None and shortens_long_lines(project):
+            # Lines from an earlier run were already looked at.
+            fresh = {
+                sentence.id
+                for sentence in project.sentences
+                if force or sentence.tts_cache_key != earlier[sentence.id]
+            }
+            shortened = shorten_long_lines(
+                project, project_dir, fresh, progress=progress, cancel_event=cancel_event
+            )
+            if shortened:
+                _synthesize_project_impl(
+                    project,
+                    project_dir,
+                    sentence_ids=shortened,
+                    progress=progress,
+                    cancel_event=cancel_event,
+                )
         after = sum(
             project_file_exists(
                 project_dir,
@@ -756,7 +779,13 @@ def synthesize_project(
     progress: Progress | None = None,
     cancel_event: CancellationSignal | None = None,
 ) -> None:
-    with exclusive_file_lock(portable_home() / ".runtime-install.lock", timeout_seconds=30.0):
+    from .tts_daemon import tts_daemon_session
+
+    # One model load covers the lines and every automatic redo of a bad take.
+    with (
+        exclusive_file_lock(portable_home() / ".runtime-install.lock", timeout_seconds=30.0),
+        tts_daemon_session(),
+    ):
         _synthesize_project_unlocked(
             project,
             project_dir,

@@ -9,6 +9,10 @@
     "base_url": "https://modelscope.cn/models/EveningStudyW/ASMR-Dubber-Portable-Mirror/resolve/master"
   },
   "modelscope_artifacts": {
+    "llama_cpp": [
+      "artifacts/runtimes/llama.cpp/b13666/llama-b13666-bin-win-vulkan-x64.zip",
+      "artifacts/runtimes/llama.cpp/b13666/llama-b13666-bin-ubuntu-vulkan-x64.tar.gz"
+    ],
     "uv_archives_windows": [
       "uv-x86_64-pc-windows-msvc.zip"
     ],

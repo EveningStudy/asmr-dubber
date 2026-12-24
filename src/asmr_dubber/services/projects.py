@@ -7,14 +7,18 @@ from .. import pipeline
 from ..audio import probe_audio, verify_source
 from ..lifecycle import browser_revision_scope
 from ..models import load_project
+from ..platforms import recycle
 from . import (
+    dub_preview,
     project_audio,
+    project_list,
     project_operations,
     project_records,
     project_review,
     review,
     speaker_references,
 )
+from .dub_restore import restore_dubs
 from .media import discard_upload
 from .settings import current
 
@@ -27,7 +31,7 @@ class Projects:
 
     def get(self, project):
         active, directory = load_project(project)
-        return self._serialize(active, directory, project)
+        return self._serialize(active, directory)
 
     def _register_project_file(self, root: Path, stored: str | None) -> str | None:
         if not stored:
@@ -57,7 +61,7 @@ class Projects:
                 outputs[name] = {"name": candidate.name, "url": self.media.register(candidate)}
         return outputs
 
-    def _serialize(self, active, directory, project_ref=None):
+    def _serialize(self, active, directory):
         result = active.model_dump(mode="json")
         manifest_str = str(directory / "project.json")
         project_root = directory.resolve()
@@ -109,46 +113,33 @@ class Projects:
             and not s.zh_text
             and not empty_translation_is_expected(s)
         ]
-        choices, selected, _ = project_audio.reference_picker(
-            project_ref or manifest_str, include_preview=False
-        )
-        result["reference_choices"], result["reference_selected"] = choices, selected
         result["speaker_profiles"] = speaker_references.speaker_voice_profiles(
             active, self.media.register
         )
         return result
 
     def list(self):
-        result = []
-        for label, manifest in project_records.recent_projects(current().projects_root or None):
-            try:
-                active, _ = load_project(manifest)
-            except Exception as exc:
-                # One unreadable manifest must not hide every other project.
-                logger.warning("Skipping unreadable project %s: %s", manifest, exc)
-                result.append({"label": label, "manifest": manifest, "error": str(exc)})
-                continue
-            result.append(
-                {
-                    "label": label,
-                    "manifest": manifest,
-                    "source_language": active.source_language,
-                    "duration": active.source.duration_seconds,
-                    "sentences": len(active.sentences),
-                    "translated": sum(bool(s.zh_text) for s in active.sentences),
-                    "synthesized": sum(bool(s.tts_file) for s in active.sentences),
-                    "exported": bool(active.output_file or active.chinese_stem_file),
-                    "updated_at": str(active.updated_at),
-                }
-            )
-        return result
+        return project_list.summaries(current().projects_root or None)
 
-    def table(self, project, rows, revision):
+    def delete(self, project):
+        """Move one listed project to the recycle bin."""
+
+        known = project_records.recent_projects(current().projects_root or None)
+        folder = Path(project).resolve().parent
+        if not any(Path(manifest).resolve().parent == folder for _, manifest in known):
+            raise ValueError("只能删除作品列表里的作品。")
+        recycle(folder)
+        return {"deleted": True}
+
+    def references(self, project):
+        return project_audio.reference_options(project)
+
+    def table(self, project, rows, revision, dubs=()):
         with browser_revision_scope(project, revision):
-            project_operations.save_table(project, rows)
+            project_operations.save_table(project, rows, dubs)
         return self.get(project)
 
-    def sentence(self, project, row, revision):
+    def sentence(self, project, row, revision, dubs=()):
         from ..models import save_project
 
         target_id = str(row[0] or "").strip() if row else ""
@@ -156,6 +147,7 @@ class Projects:
             active, directory = load_project(project)
             before_count = len(active.sentences)
             changed = project_records.apply_single_row(active, row)
+            restore_dubs(active, directory, dubs)
             deleted = len(active.sentences) < before_count
             save_project(active, directory)
             if changed:
@@ -188,9 +180,7 @@ class Projects:
             ),
         }
 
-    def waveform(self, project, start, end, bins=160):
-        from ..audio import extract_waveform_peaks
-
+    def waveform(self, project, start, end, bins=160, absolute=False):
         active, directory = load_project(project)
         source_file = verify_source(directory, active.source)
         t0 = max(0.0, float(start))
@@ -199,8 +189,13 @@ class Projects:
             "start": t0,
             "end": t1,
             "duration": active.source.duration_seconds,
-            "peaks": extract_waveform_peaks(source_file, t0, t1, bins=bins),
+            "peaks": dub_preview.peaks(source_file, t0, t1, bins, absolute=absolute),
         }
+
+    def timeline(self, project, start=0.0, end=0.0):
+        active, directory = load_project(project)
+        source = verify_source(directory, active.source)
+        return dub_preview.timeline(active, directory, source, start, end)
 
     def proposals(self, project, accept, reject, revision):
         """Accept or reject pending translation proposals and save the result."""
@@ -298,6 +293,20 @@ class Projects:
             result.update(candidates=candidates, diff=diff, audio=self.media.register(audio))
         return result
 
+    def pending_stages(self, project, until):
+        """The steps this project still needs before it reaches ``until``."""
+
+        active, _ = load_project(project)
+        stages = [] if active.sentences else ["analyze"]
+        if until == "analyze":
+            return stages
+        if stages or any(not s.target_text for s in project_list.spoken_lines(active)):
+            stages.append("translate")
+        if until == "translate":
+            return stages
+        dubbing = active.settings.export_audio and (stages or project_list.undubbed(active))
+        return [*stages, *(["synthesize"] if dubbing else []), "export"]
+
     def action(self, request, report, token):
         kind = request["kind"]
         if kind == "create":
@@ -379,7 +388,13 @@ class Projects:
                 )
             elif kind == "export":
                 if request.get("audio", True):
-                    project_operations.mix(manifest, rows, report, token)
+                    project_operations.mix(
+                        manifest,
+                        rows,
+                        report,
+                        token,
+                        allow_missing=bool(request.get("allow_missing")),
+                    )
                 if request.get("language", "bilingual") != "none":
                     latest, _ = load_project(manifest)
                     project_operations.subtitles(

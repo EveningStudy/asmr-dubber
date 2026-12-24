@@ -1,89 +1,76 @@
-import { needsCheck } from './project_review.js';
-import { $, state, api, t, esc, field, dialog, guard, notice, startTask, flushSaves, projectBusy } from './session.js';
+import { needsCheck, isSilent } from './project_review.js';
+import { $, state, api, t, esc, clock, field, dialog, guard, notice, startTask, flushSaves, projectBusy } from './session.js';
 
-// The sentence table's search box and filter buttons decide which rows are visible.
+// The search box and the two filters above the table decide which rows are visible.
 export function matchesRowFilter(sentence) {
   const query = $('#search').value.toLowerCase();
-  const spk = state.speakerFilter || 'all';
-  const spkMatch =
-    spk === 'all' || (spk === '__none__' ? !sentence.speaker_id : sentence.speaker_id === spk);
+  const speaker = state.speakerFilter || 'all';
+  const open = sentence.enabled && !isSilent(sentence);
+  const filters = {
+    all: () => true,
+    check: () => needsCheck(sentence),
+    translation: () => open && !sentence.target_text,
+    tts: () => open && !sentence.tts_file,
+    review: () => Boolean(sentence.script_review_note),
+  };
   return (
-    spkMatch &&
-    `${sentence.id} ${sentence.speaker_id ?? ''} ${sentence.source_text} ${sentence.target_text ?? ''}`
-      .toLowerCase()
-      .includes(query) &&
-    (state.filter === 'all' ||
-      (state.filter === 'translation' && sentence.enabled && !sentence.target_text) ||
-      (state.filter === 'tts' && sentence.enabled && !sentence.tts_file) ||
-      (state.filter === 'review' && sentence.script_review_note) ||
-      (state.filter === 'check' && needsCheck(sentence)))
+    (speaker === 'all' || (speaker === '__none__' ? !sentence.speaker_id : sentence.speaker_id === speaker)) &&
+    `${sentence.id} ${sentence.speaker_id ?? ''} ${sentence.source_text} ${sentence.target_text ?? ''}`.toLowerCase().includes(query) &&
+    filters[state.filter]()
   );
 }
 
-// Only enabled sentences that already have a translation can be revised.
 const revisable = (sentence) => sentence.enabled && sentence.target_text;
 
-function scopes(selectedId) {
-  const sentences = state.project.sentences.filter(revisable);
-  return [
-    ['selected', '当前选中的句子', sentences.filter((s) => s.id === selectedId)],
-    ['filtered', '当前表格筛选结果', sentences.filter(matchesRowFilter)],
-    ['all', '全部已翻译的句子', sentences],
-  ];
-}
-
-function reviseDialog(selectedId) {
-  const options = scopes(selectedId);
-  const first = options.find(([, , items]) => items.length)?.[0] || 'selected';
-  const choices = options
-    .map(
-      ([value, label, items]) =>
-        `<label class="choice"><input type="radio" name="reviseScope" value="${value}"${value === first ? ' checked' : ''}><div>${t(label)} · ${items.length}</div></label>`,
-    )
-    .join('');
+function reviseDialog(selection) {
+  const translated = state.project.sentences.filter(revisable);
+  const visible = translated.filter(matchesRowFilter);
+  const picked = selection.filter(revisable);
+  const scopes = [
+    [t('全部译文，{count} 句', { count: translated.length }), 'all', translated],
+    [t('表格里显示的，{count} 句', { count: visible.length }), 'filtered', visible.length < translated.length ? visible : []],
+    [t('选中的，{count} 句', { count: picked.length }), 'selected', picked],
+  ].filter(([, , items]) => items.length);
+  if (!scopes.length) throw new Error(t('还没有译文'));
+  const start = picked.length > 1 ? 'selected' : scopes.some(([, value]) => value === 'filtered') ? 'filtered' : 'all';
   dialog(
-    '按要求改译',
-    `<p>${t('把选中的句子连同你的要求发给翻译模型。改动不会直接生效，会列成“旧译文 → 新译文”，由你逐句接受或拒绝。')}</p>` +
-      `<div class="card group">${choices}</div>` +
-      `<div class="card group"><div class="field col"><div class="fl">${t('你的要求')}</div><textarea id="reviseInstruction" rows="4" maxlength="2000" data-placeholder="例如：不要出现“亲爱的”；语气更温柔一点"></textarea></div>` +
-      `${field('也包括我手动改过的句子', '<input type="checkbox" id="reviseEdited">')}</div>`,
-    '开始改译',
+    '按要求修改译文',
+    '<textarea id="reviseInstruction" rows="3" maxlength="2000" data-placeholder="例如：语气再温柔一点，不要用“亲爱的”"></textarea>' +
+      field('范围', `<select id="reviseScope">${scopes.map(([label, value]) => `<option value="${value}"${value === start ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`) +
+      `<label class="check"><input type="checkbox" id="reviseEdited">${t('手动改过的也改')}</label>`,
+    '开始',
     async () => {
       const instruction = $('#reviseInstruction').value.trim();
-      if (!instruction) throw new Error(t('请先写下改译要求。'));
-      const value = $('input[name="reviseScope"]:checked').value;
-      const ids = options.find(([name]) => name === value)[2].map((s) => s.id);
-      if (!ids.length) throw new Error(t('这个范围里没有已翻译的句子。'));
+      if (!instruction) throw new Error(t('先写要求'));
+      const [, , items] = scopes.find(([, value]) => value === $('#reviseScope').value);
       await startTask('revise_translations', {
-        sentence_ids: ids,
+        sentence_ids: items.map((s) => s.id),
         instruction,
         include_edited: $('#reviseEdited').checked,
       });
     },
   );
+  $('#reviseInstruction').focus();
 }
 
 export function renderProposals(project) {
   const box = $('#revisionProposals');
   const proposals = project.translation_proposals || [];
-  $('#reviseTranslations').disabled = projectBusy();
   box.hidden = !proposals.length;
   if (box.hidden) return;
-  const sources = new Map(project.sentences.map((s) => [s.id, s.source_text]));
-  const disabled = projectBusy() ? ' disabled' : '';
-  const items = proposals
-    .map(
-      (p) =>
-        `<li title="${esc(p.instruction)}"><div class="head"><button class="btn plain small" data-locate="${esc(p.id)}">${esc(p.id)}</button><span class="src">${esc(sources.get(p.id) || '')}</span></div>` +
-        `<div class="old"><small>${t('旧译文')}</small><del>${esc(p.old_zh)}</del></div>` +
-        `<div class="new"><small>${t('新译文')}</small>${p.kind === 'sound' ? `<i>${t('不配音')}</i>` : esc(p.new_zh)}</div>` +
-        `<div class="actions"><button class="btn small" data-proposal="accept" data-id="${esc(p.id)}"${disabled}>${t('接受')}</button><button class="btn plain small" data-proposal="reject" data-id="${esc(p.id)}"${disabled}>${t('拒绝')}</button></div></li>`,
-    )
-    .join('');
-  box.innerHTML =
-    `<div class="t">${t('改译提议（{count}）', { count: proposals.length })}</div>` +
-    `<div class="actions"><button class="btn primary small" data-proposal-all="accept"${disabled}>${t('全部接受')}</button><button class="btn small" data-proposal-all="reject"${disabled}>${t('全部拒绝')}</button></div>` +
-    `<ul class="proposals">${items}</ul>`;
+  const sources = new Map(project.sentences.map((s) => [s.id, s]));
+  const off = projectBusy() ? ' disabled' : '';
+  const pair = (name, id) =>
+    `<div class="pair"><button type="button" class="btn small" data-${name}="accept"${id}${off}>${t(id ? '采用' : '全部采用')}</button><button type="button" class="btn small" data-${name}="reject"${id}${off}>${t(id ? '不改' : '都不改')}</button></div>`;
+  const items = proposals.map((p) => {
+    const at = clock(sources.get(p.id)?.start_seconds);
+    return (
+      `<li title="${esc(p.instruction)}"><button type="button" class="link num" data-locate="${esc(p.id)}">${at}</button>` +
+      `<div><del>${esc(p.old_zh)}</del></div><div>${p.kind === 'sound' ? `<i>${t('不配音')}</i>` : esc(p.new_zh)}</div>` +
+      `${pair('proposal', ` data-id="${esc(p.id)}"`)}</li>`
+    );
+  });
+  box.innerHTML = `<h3>${t('{count} 处修改', { count: proposals.length })}</h3>${pair('proposal-all', '')}<ul class="proposals">${items.join('')}</ul>`;
 }
 
 async function resolve(accept, reject) {
@@ -97,13 +84,13 @@ async function resolve(accept, reject) {
   state.project = result;
   window.dispatchEvent(new Event('project-changed'));
   if (result.proposal_result.stale)
-    notice(t('{count} 条提议因为译文已改动而被丢弃，没有应用。', { count: result.proposal_result.stale }), true);
+    notice(t('{count} 句的译文在这之间改过，没有替换', { count: result.proposal_result.stale }), true);
 }
 
-export function initializeRevise(getSelected) {
+export function initializeRevise(selection) {
   $('#reviseTranslations').onclick = guard(() => {
     if (projectBusy()) throw new Error(t('请等当前任务结束后再操作。'));
-    reviseDialog(getSelected());
+    reviseDialog(selection());
   });
   $('#revisionProposals').addEventListener(
     'click',

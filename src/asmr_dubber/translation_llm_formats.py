@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -80,8 +81,21 @@ OPENAI_COMPATIBLE_PROVIDERS = frozenset(
         "openai",
         "openai_compatible",
         "sensenova",
+        "local_llm",
     }
 )
+
+
+# Ollama reads the first, llama.cpp, vLLM and LM Studio the second.  A thinking model
+# otherwise spends minutes on every batch before its first line.
+_LOCAL_SERVER_CONTROLS: dict[str, object] = {
+    "reasoning_effort": "none",
+    "chat_template_kwargs": {"enable_thinking": False},
+}
+
+
+def is_this_computer(base_url: str) -> bool:
+    return (urlsplit(base_url).hostname or "") in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 
 def _openai_provider_controls(
@@ -108,6 +122,8 @@ def _openai_provider_controls(
         and "pro" not in model.casefold()
     ):
         return {"reasoning_effort": "none"}
+    if provider == "openai_compatible" and is_this_computer(base_url):
+        return dict(_LOCAL_SERVER_CONTROLS)
     return {}
 
 
@@ -180,6 +196,7 @@ def _request_openai_chat(
     raise_for_status: Callable[[httpx.Response], None],
     include_response_format: bool = True,
     on_response_format_unsupported: Callable[[], None] | None = None,
+    grammar: str = "",
 ) -> tuple[str, bool]:
     token_field = "max_completion_tokens" if provider in {"openai", "sensenova"} else "max_tokens"
     payload: dict[str, object] = {
@@ -192,9 +209,13 @@ def _request_openai_chat(
     if not _OPENAI_REASONING_MODEL.match(model.strip()):
         payload["temperature"] = temperature
         payload["top_p"] = top_p
-    if include_response_format:
+    if grammar:
+        payload["grammar"] = grammar
+    elif include_response_format:
         payload["response_format"] = {"type": "json_object"}
-    payload.update(_openai_provider_controls(provider, model, base_url))
+    controls = _openai_provider_controls(provider, model, base_url)
+    if include_response_format or provider != "openai_compatible":
+        payload.update(controls)
     if provider == "sensenova":
         # SenseNova's compatibility gateway uses a strict request schema.
         payload.pop("user", None)
@@ -215,7 +236,8 @@ def _request_openai_chat(
         headers=headers,
         json=payload,
     )
-    # Some local OpenAI-compatible servers implement chat but not JSON mode.
+    # Some local OpenAI-compatible servers implement chat but not JSON mode, and some
+    # refuse fields they do not know.
     if (
         provider in {"openai_compatible", "sensenova"}
         and include_response_format
@@ -224,6 +246,10 @@ def _request_openai_chat(
         if on_response_format_unsupported is not None:
             on_response_format_unsupported()
         payload.pop("response_format", None)
+        if provider == "openai_compatible":
+            for name, value in controls.items():
+                if payload.get(name) == value:
+                    payload.pop(name)
         response = client.post(
             f"{base_url}/chat/completions",
             headers=headers,

@@ -1,6 +1,6 @@
 [中文](../CLI.md) | English
 
-[Documentation index](INDEX.md) · [README](../../README.en.md)
+[← Back to the README](../../README.en.md)
 
 # CLI
 
@@ -39,7 +39,7 @@ Create accepts `--projects-root`, `--source-language ja|en|zh`, `--offset-ms` an
 .\scripts\windows\run-cli.ps1 set-timing '<project>' --offset-ms 500 --mode fit-window --max-speed 1.8
 ```
 
-Sentence IDs are in the manifest/export table. Timing changes invalidate mixed outputs, not valid sentence TTS. `sequential` waits for previous Chinese speech; `fit-window` speeds conflicts up to 1–4× and may leave overlap at the cap.
+Sentence IDs are in the manifest/export table. Timing changes invalidate mixed outputs, not valid sentence TTS. `fit-then-shift` (default) speeds up first and delays the next line only if it still does not fit; `sequential` waits for previous Chinese speech; `fit-window` speeds conflicts up to 1–4× and may leave overlap at the cap.
 
 Mix outputs follow project settings: final mix, Chinese stem or both. Muted Chinese sentences do not require usable synthesis. RTF and sentence gains are mix-time controls; original-vocal overrides require separation.
 

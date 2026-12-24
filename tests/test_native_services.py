@@ -356,7 +356,7 @@ def test_model_storage_counts_checkpoints_and_cache_without_overlapping_totals(a
         path.write_bytes(b"a" * count)
     result = models.model_storage(settings.current())
     assert (result["total_bytes"], result["cache_bytes"]) == (31, 13)
-    assert application.storage()["sizes"]["模型"] == 31
+    assert application.storage()["sizes"]["模型文件"] == 31
     assert application.storage()["sizes"]["缓存"] == 17
 
 
@@ -365,6 +365,8 @@ def test_storage_lists_every_large_folder_once_and_opens_only_known_ones(applica
     from asmr_dubber.services import storage_report
 
     home = portable_home()
+    # A checkout may contain an empty model-packs folder; this test needs a missing one.
+    monkeypatch.setattr(storage_report, "model_pack_directory", lambda: home / "no-packs")
     application.update_settings(
         {
             "tts_model_path": str(home / "runtimes/index-tts/checkpoints"),
@@ -384,7 +386,7 @@ def test_storage_lists_every_large_folder_once_and_opens_only_known_ones(applica
     assert by_key["runtimes"]["bytes"] == 23
     assert by_key["models"]["bytes"] == 11
     assert by_key["projects"]["bytes"] == 5 and by_key["projects"]["exists"]
-    assert storage["sizes"]["后端运行环境"] == 23
+    assert storage["sizes"]["模型运行环境"] == 23
     assert all(item["hint"] for item in storage["locations"])
 
     opened = []

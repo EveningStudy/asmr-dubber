@@ -29,7 +29,8 @@ from asmr_dubber.services.model_status import (
 )
 from asmr_dubber.services.project_audio import (
     preview_edge_tts_voice,
-    reference_picker,
+    preview_reference,
+    reference_options,
     select_autoflow_external_reference,
     select_autoflow_project_reference,
     select_reference,
@@ -191,8 +192,7 @@ def test_output_media_reuses_portable_cache_and_native_audio_player(app, tmp_pat
     result = app.projects.get(str(manifest))
     assert result["outputs"]["output_file"]["url"] == result["outputs"]["chinese_stem_file"]["url"]
     assert app.media.resolve(result["outputs"]["output_file"]["url"].split("/")[-1])[0] == output
-    assert "<audio" in FRONTEND.joinpath("projects.js").read_text(encoding="utf-8")
-    assert "waveform" not in FRONTEND.joinpath("projects.js").read_text(encoding="utf-8")
+    assert "data-play-url" in FRONTEND.joinpath("projects.js").read_text(encoding="utf-8")
 
 
 def test_edge_tts_voice_preview_is_cached_and_browser_safe(tmp_path: Path, monkeypatch) -> None:
@@ -252,7 +252,7 @@ def test_open_project_output_directory_uses_project_output_path(
     assert str(expected) in message
 
 
-def test_reference_picker_previews_and_persists_selection(
+def test_reference_options_recommend_a_line_and_persist_the_choice(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -266,40 +266,24 @@ def test_reference_picker_previews_and_persists_selection(
         sf.write(destination, np.zeros(800, dtype=np.float32), 8_000, subtype="FLOAT")
 
     monkeypatch.setattr("asmr_dubber.services.project_audio.extract_reference", fake_extract)
-    choices, selected, preview = reference_picker(str(manifest))
-
-    assert len(choices) == 2
-    assert selected == "s000002"
-    assert "★ 推荐" in choices[1][0]
-    assert "⚠ 过短" in choices[0][0]
+    # The long line is recommended and used until another one is chosen; the short one is not.
+    assert reference_options(str(manifest)) == {"recommended": ["s000002"], "selected": "s000002"}
+    preview = preview_reference(str(manifest), "s000002")
     assert Path(preview).is_relative_to(home / "temp" / "ui")
 
     message, _preview = select_reference(str(manifest), "s000001")
     loaded, _ = load_project(manifest)
     assert loaded.settings.tts_reference_sentence_id == "s000001"
     assert "s000001" in message
+    assert reference_options(str(manifest))["selected"] == "s000001"
 
 
-def test_reference_picker_uses_chinese_text_for_chinese_only_script(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    home = tmp_path / "portable"
-    monkeypatch.setattr("asmr_dubber.services.project_audio.portable_home", lambda: home)
+def test_reference_options_of_a_script_with_only_chinese_text(tmp_path: Path) -> None:
     project, manifest = _project(tmp_path / "project")
     for sentence in project.sentences:
         sentence.ja_text = ""
     save_project(project, manifest.parent)
-
-    def fake_extract(_source, destination, *_args, **_kwargs):
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(destination, np.zeros(800, dtype=np.float32), 8_000, subtype="FLOAT")
-
-    monkeypatch.setattr("asmr_dubber.services.project_audio.extract_reference", fake_extract)
-    choices, selected, _preview = reference_picker(str(manifest))
-
-    assert selected == "s000002"
-    assert "这是一句足够长而清晰的参考句" in choices[1][0]
+    assert reference_options(str(manifest))["selected"] == "s000002"
 
 
 def test_ui_exposes_clear_five_step_workflow_and_only_supported_backends(app):
@@ -351,11 +335,12 @@ def test_ui_exposes_clear_five_step_workflow_and_only_supported_backends(app):
 
 def test_workspace_nests_both_work_modes_and_separates_autoflow_scopes(app):
     html = FRONTEND.joinpath("index.html").read_text(encoding="utf-8")
-    assert all(f'id="{page}"' in html for page in ("project", "batch", "settings"))
+    assert all(f'id="{page}"' in html for page in ("home", "project", "settings"))
     assert 'data-scope="proj"' in html and 'data-scope="def"' in html
     script = FRONTEND.joinpath("batch.js").read_text(encoding="utf-8")
+    works = FRONTEND.joinpath("works.js").read_text(encoding="utf-8")
     assert all(
-        name in script
+        name in script + works
         for name in (
             "batch/tracks",
             "batch/subtitle",

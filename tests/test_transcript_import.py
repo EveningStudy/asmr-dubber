@@ -387,3 +387,45 @@ def test_failed_script_review_preserves_sentence_and_marks_diagnostics(tmp_path,
     assert project.sentences[0].zh_text == "已有译文"
     assert project.sentences[0].tts_file == "tts/kept.wav"
     assert "台本待人工校对" in diagnostics(project)
+
+
+SOURCE_SRT = (
+    "1\n00:00:01,000 --> 00:00:03,000\nこんばんは\n\n2\n00:00:03,500 --> 00:00:05,000\nおやすみ\n"
+)
+TARGET_SRT = "1\n00:00:01,100 --> 00:00:03,100\n晚上好\n\n2\n00:00:03,400 --> 00:00:05,000\n晚安\n"
+
+
+@pytest.mark.parametrize("order", [("source", "zh"), ("zh", "source")])
+def test_timed_subtitles_in_two_languages_are_joined(tmp_path: Path, order) -> None:
+    project = _import_project(tmp_path)
+    for kind in order:
+        path = tmp_path / f"{kind}.srt"
+        path.write_text(SOURCE_SRT if kind == "source" else TARGET_SRT, encoding="utf-8")
+        pipeline.import_project_transcript(
+            project,
+            tmp_path,
+            transcript_path=path,
+            script_language=project.source_language if kind == "source" else "zh",
+            script_kind=kind,
+        )
+
+    assert [(item.source_text, item.zh_text) for item in project.sentences] == [
+        ("こんばんは", "晚上好"),
+        ("おやすみ", "晚安"),
+    ]
+    assert project.source_language == "ja"
+
+
+def test_a_corrected_original_drops_the_old_translation(tmp_path: Path) -> None:
+    project = _import_project(tmp_path)
+    for kind, text in (("source", SOURCE_SRT), ("zh", TARGET_SRT), ("source", SOURCE_SRT)):
+        path = tmp_path / "lines.srt"
+        path.write_text(text, encoding="utf-8")
+        pipeline.import_project_transcript(
+            project,
+            tmp_path,
+            transcript_path=path,
+            script_language="ja" if kind == "source" else "zh",
+            script_kind=kind,
+        )
+    assert [item.zh_text for item in project.sentences] == ["", ""]

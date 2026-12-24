@@ -178,7 +178,18 @@ def pick_reference_sentence(
     *,
     vocals: Path | None = None,
 ) -> Sentence | None:
-    """Choose the voice anchor by quality, not just length (F3).
+    """The best voice anchor; see ``rank_reference_sentences``."""
+    ranked = rank_reference_sentences(project, source, vocals=vocals)
+    return ranked[0] if ranked else None
+
+
+def rank_reference_sentences(
+    project: DubProject,
+    source: Path,
+    *,
+    vocals: Path | None = None,
+) -> list[Sentence]:
+    """Order possible voice anchors by quality, not just length (F3).
 
     Scores candidates on comfort duration, SNR, normal conversational speech
     density, mid-band formant richness (rejecting breathy close-mic lullabies
@@ -197,7 +208,7 @@ def pick_reference_sentence(
         and not is_japanese_filler_only(s.source_text)
     ]
     if not candidates:
-        return None
+        return []
     candidates = sorted(
         candidates,
         key=lambda s: (
@@ -253,10 +264,9 @@ def pick_reference_sentence(
                 )
                 scored.append((score, -sentence.start_seconds, sentence))
     except (OSError, RuntimeError, ValueError, AsmrDubberError):
-        return None
-    if not scored:
-        return None
-    return max(scored, key=lambda item: (item[0], item[1]))[2]
+        return []
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [sentence for _score, _start, sentence in scored]
 
 
 def pick_whisper_reference_sentence(project: DubProject, source: Path) -> Sentence | None:

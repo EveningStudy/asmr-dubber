@@ -52,9 +52,9 @@ def test_real_loudness_remix_preserves_tts_and_first_output(tmp_path, monkeypatc
     difference = active_rms_dbfs(repl[:, 0], rate) - active_rms_dbfs(bil[:, 0], rate)
     # Both bilingual and replacement match stereo loudness channel-for-channel
     # (mean power per channel), avoiding FFmpeg's mono-fold +/-3 dB bias.
-    # Bilingual uses -8 dB relative to the full mix, while replacement matches the
-    # half-level (-6.02 dB) separated vocals at 0 dB, so replacement is 8 - 6.02 dB louder.
-    assert difference == pytest.approx(8 - 20 * np.log10(2), abs=0.15)
+    # Bilingual uses -4 dB relative to the full mix, while replacement matches the
+    # half-level (-6.02 dB) separated vocals at 0 dB, so replacement is 4 - 6.02 dB louder.
+    assert difference == pytest.approx(4 - 20 * np.log10(2), abs=0.15)
     project.settings.replacement_chinese_relative_loudness_db = -6
     save_project(project, tmp_path)
     pipeline.mix_project(project, tmp_path, output_variant="replace")

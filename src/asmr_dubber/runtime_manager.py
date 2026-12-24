@@ -9,6 +9,7 @@ from typing import Any, Literal
 from .constants import (
     ASMR_VAD_MODEL,
     DEFAULT_ALIGNER_MODEL,
+    DUB_CHECK_MODEL,
     FALLBACK_ASR_BACKEND,
     FALLBACK_ASR_MODEL,
     INDEXTTS25_REQUIRED_DIRS,
@@ -24,7 +25,7 @@ from .constants import (
     PROJECT_ROOT as PROJECT_ROOT,
 )
 from .environment import cached_model_path as cached_model_path
-from .environment import cuda_summary as cuda_summary
+from .environment import has_cuda_torch as has_cuda_torch
 from .errors import (
     AsmrDubberError as AsmrDubberError,
 )
@@ -168,6 +169,9 @@ from .runtime_specs import (
     recommended_stack_markdown as recommended_stack_markdown,
 )
 from .runtime_specs import (
+    recommended_tts_backend as recommended_tts_backend,
+)
+from .runtime_specs import (
     refresh_hardware as refresh_hardware,
 )
 from .storage import exclusive_file_lock as exclusive_file_lock
@@ -286,7 +290,7 @@ def backend_status(
         backend.id in _TORCH_BACKENDS
         and current_platform().is_windows
         and detect_hardware().cuda_available
-        and not cuda_summary()["available"]
+        and not has_cuda_torch()
     ):
         return BackendStatus(
             "partial",
@@ -504,6 +508,16 @@ def forced_aligner_status() -> BackendStatus:
     if importlib.util.find_spec("qwen_asr") is None:
         return BackendStatus("broken", "运行依赖未安装", "qwen-asr")
     return BackendStatus("ready", "可用", DEFAULT_ALIGNER_MODEL)
+
+
+def dub_check_status() -> BackendStatus:
+    """Report whether the model that listens to finished dubs is usable."""
+
+    if cached_model_path(DUB_CHECK_MODEL) is None:
+        return BackendStatus("missing", "模型未下载")
+    if importlib.util.find_spec("qwen_asr") is None:
+        return BackendStatus("broken", "运行依赖未安装", "qwen-asr")
+    return BackendStatus("ready", "可用", DUB_CHECK_MODEL)
 
 
 def available_timestamp_review_choices(settings: Any | None = None) -> list[tuple[str, str]]:

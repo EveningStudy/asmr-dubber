@@ -47,7 +47,7 @@ if ($InstallAdvancedModels) {
             -FailureMessage "anime-whisper 下载失败"
     } catch {
         Write-Warning ("anime-whisper 未能下载，识别将先使用 Parakeet。" +
-            "需要海外源时，请在设置中把“下载来源”改为“海外源”后，到“设备与模型”页重试。")
+            "需要海外源时，请在设置中把“下载来源”改为“海外源”后，到“设置 → 模型”重试。")
     }
 }
 
@@ -68,7 +68,7 @@ try {
         -ArgumentList @("-m", "asmr_dubber.cli", "doctor", "--no-network") `
         -FailureMessage "环境检查未完全通过"
 } catch {
-    Write-Warning "核心程序已经安装，但当前选择的本地模型尚未全部可用。请在设置 → 设备与模型中查看。"
+    Write-Warning "核心程序已经安装，但当前选择的本地模型尚未全部可用。请在“设置 → 模型”里查看。"
 }
 
 Write-SetupHost ""

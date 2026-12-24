@@ -95,12 +95,10 @@ def test_view_does_not_decode_media_to_return_table(monkeypatch, tmp_path):
     )
     save_project(project, tmp_path)
 
-    def picker(path, *, include_preview=True):
-        assert not include_preview
-        return [], None, None
-
     monkeypatch.setenv("ASMR_DUBBER_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(project_audio, "reference_picker", picker)
+    monkeypatch.setattr(
+        project_audio, "recommended_reference_ids", lambda *a: pytest.fail("must not score")
+    )
     monkeypatch.setattr(
         project_audio, "extract_reference", lambda *a: pytest.fail("must not decode")
     )

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib
+import importlib.util
 import json
 import random
 import sys
@@ -224,10 +224,24 @@ def _resynthesize_mel_length_25(
         temp.unlink(missing_ok=True)
 
 
+def _load_gpt_batch() -> Any:
+    """Load the sibling module by path: this file runs outside the ``asmr_dubber`` package."""
+    spec = importlib.util.spec_from_file_location(
+        "asmr_dubber_gpt_batch", Path(__file__).with_name("gpt_batch.py")
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("gpt_batch.py is missing next to the worker")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _install_runtime_hooks(model: Any) -> dict[str, Any]:
     import torch
 
+    # The batcher sits below these hooks, so both see one call per generated line.
     state: dict[str, Any] = {
+        "batcher": _load_gpt_batch().GptBatcher(model),
         "do_sample": True,
         "target_duration": None,
         "min_factor": 0.76,
@@ -311,12 +325,17 @@ def _run_batch_tasks(model: Any, hook_state: dict[str, Any], batch_file: Path) -
         model.qwen_emo = QwenEmotion(str(Path(model.model_dir) / model.cfg.qwen_emo_path))
 
     failures = 0
-    for task, raw_kwargs in zip(tasks, kwargs_by_task, strict=True):
-        kwargs = dict(raw_kwargs)
+    shared, batcher = _load_gpt_batch(), hook_state["batcher"]
+    for index, problem in shared.batched_order(
+        batcher, hook_state, tasks, kwargs_by_task, _seed_everything
+    ):
+        task, kwargs = tasks[index], dict(kwargs_by_task[index])
         output = Path(kwargs["output_path"])
         output.parent.mkdir(parents=True, exist_ok=True)
         output.unlink(missing_ok=True)
         try:
+            if problem is not None:
+                raise problem
             raw_target = task.get("target_duration_seconds")
             parsed_target = float(raw_target) if raw_target is not None else None
             if parsed_target is not None and parsed_target <= 0.0:
@@ -330,11 +349,9 @@ def _run_batch_tasks(model: Any, hook_state: dict[str, Any], batch_file: Path) -
             hook_state["last_s_infer"] = None
             hook_state["last_nat_frames"] = 0
             hook_state["applied_factor"] = 1.0
-            if kwargs["emo_vector"] is not None:
-                kwargs["emo_vector"] = model.normalize_emo_vec(kwargs["emo_vector"])
-            seed_key = str(task.get("sentence_id") or task["id"])
-            identity = int.from_bytes(hashlib.sha256(seed_key.encode("utf-8")).digest()[:4], "big")
-            _seed_everything((int(task.get("seed", 0)) + identity) % (2**32))
+            _seed_everything(shared.line_seed(task))
+            batcher.use_voice(kwargs)
+            batcher.select(str(task["id"]))
             result = model.infer(**kwargs)
             if result is None or not output.is_file() or output.stat().st_size == 0:
                 raise RuntimeError("model returned without writing audio")

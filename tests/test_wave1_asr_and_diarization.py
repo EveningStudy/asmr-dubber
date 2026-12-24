@@ -78,7 +78,9 @@ def test_evict_recognition_session_forces_cleanup_and_session_model_evicts_low_v
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = {"gc": 0, "empty_cache": 0, "sync": 0}
-    monkeypatch.setattr(asr.gc, "collect", lambda: calls.__setitem__("gc", calls["gc"] + 1))
+    monkeypatch.setattr(
+        "asmr_dubber.cuda_memory.gc.collect", lambda: calls.__setitem__("gc", calls["gc"] + 1)
+    )
 
     fake_cuda = SimpleNamespace(
         is_available=lambda: True,

@@ -283,7 +283,7 @@ def test_autoflow_plan_preserves_track_order_and_per_track_subtitles(tmp_path: P
         "每条音轨分别处理并输出（不合并）",
     ]
     assert queue_choices(queue)[0][1] == plan.plan_id
-    with pytest.raises(ProjectError, match="已经在队列"):
+    with pytest.raises(ProjectError, match="已经在列表里"):
         add_plan_to_queue(queue, payload)
 
 

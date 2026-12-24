@@ -133,3 +133,19 @@ def test_cli_timing_invalidates_affected_subtitles(tmp_path, timeline, cleared):
     assert restored.output_file is None
     assert (restored.subtitle_srt_file is None) == cleared
     assert (restored.subtitle_lrc_file is None) == cleared
+
+
+def test_set_timing_reports_and_accepts_every_mode(tmp_path):
+    audio = tmp_path / "source.wav"
+    sf.write(audio, np.ones(16000) * 0.001, 16000)
+    save_project(DubProject(source=probe_audio(audio), sentences=[sentence()]), tmp_path)
+
+    # The bilingual default keeps lines apart: speed up first, delay only when needed.
+    result = CliRunner().invoke(app, ["set-timing", str(tmp_path), "--offset-ms", "400"])
+    assert result.exit_code == 0, result.output
+    assert "放不下再顺延" in result.output
+    for mode in ("sequential", "fit-window", "fit-then-shift"):
+        result = CliRunner().invoke(app, ["set-timing", str(tmp_path), "--mode", mode])
+        assert result.exit_code == 0, result.output
+        restored, _ = load_project(tmp_path)
+        assert restored.settings.chinese_dubbing_timing_mode == mode.replace("-", "_")

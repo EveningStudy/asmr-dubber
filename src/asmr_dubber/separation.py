@@ -343,7 +343,7 @@ def local_install_status(model: str, *, thorough: bool = False) -> str:
 def verify_local_model(model: str) -> str:
     model = local_model_name(model)
     if not runtime_python().is_file():
-        raise ProjectError("请先安装独立分离环境。")
+        raise ProjectError("人声分离模型还没有下载，请先在“设置 → 模型”里下载。")
     root = model_directory()
     manifest = root / f"{model}.integrity.json"
     if not manifest.is_file():

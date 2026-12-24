@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 
 class AsmrDubberError(RuntimeError):
     """Base error shown to CLI and UI users, carrying a stable code and recovery hint."""
@@ -23,7 +25,7 @@ class EnvironmentError(AsmrDubberError):
     """The local operating system or model runtime is unsuitable."""
 
     default_code = "ENVIRONMENT_UNSUITABLE"
-    default_hint = "请在“设备与模型”页面检查运行环境、显卡驱动与模型安装状态。"
+    default_hint = "请在“设置 → 模型”里检查运行环境、显卡驱动与模型安装状态。"
 
 
 class InstallPausedError(EnvironmentError):
@@ -44,7 +46,8 @@ class ProjectError(AsmrDubberError):
     """A project manifest is missing or inconsistent."""
 
     default_code = "PROJECT_INVALID"
-    default_hint = "请确认项目文件与原始音视频未被移动，或重新打开项目。"
+    # Its messages already say what to do; a general hint would only point elsewhere.
+    default_hint = ""
 
 
 class ProjectConflictError(ProjectError):
@@ -68,6 +71,12 @@ class SynthesisError(AsmrDubberError):
     default_hint = "请检查配音模型运行环境、显存余量，或在句子表中微调失败句的时间和文本后重试。"
 
 
+def _status(text: str, code: int) -> bool:
+    """Whether an HTTP status is mentioned, and not just digits inside a longer number."""
+
+    return re.search(rf"(?<!\d){code}(?!\d)", text) is not None
+
+
 def classify_error(exc: BaseException) -> tuple[str, str]:
     """Return ``(error_code, recovery_hint)`` for any pipeline or task exception."""
 
@@ -82,23 +91,23 @@ def classify_error(exc: BaseException) -> tuple[str, str]:
     if "尚未保存 api key" in lowered or (
         "api key" in lowered and ("missing" in lowered or "未配置" in text)
     ):
-        return "API_KEY_MISSING", "请前往“设置 → 翻译服务”填写并保存有效的 API Key。"
+        return "API_KEY_MISSING", "请前往“设置 → 在线服务”填写并保存有效的 API Key。"
     if (
-        "401" in lowered
+        _status(lowered, 401)
         or "unauthorized" in lowered
         or "invalid api key" in lowered
         or "密钥无效" in text
     ):
-        return "API_KEY_INVALID", "API Key 无效或已过期，请在“设置 → 翻译服务”中更新密钥。"
+        return "API_KEY_INVALID", "API Key 无效或已过期，请在“设置 → 在线服务”中更新密钥。"
     if (
-        "402" in lowered
+        _status(lowered, 402)
         or "insufficient" in lowered
         or "quota" in lowered
         or "余额" in text
         or "额度" in text
     ):
         return "TRANSLATION_QUOTA", "翻译服务账户余额或配额不足，请充值或切换其他翻译服务后继续。"
-    if "429" in lowered or "rate limit" in lowered or "频率" in text or "限流" in text:
+    if _status(lowered, 429) or "rate limit" in lowered or "频率" in text or "限流" in text:
         return (
             "TRANSLATION_RATE_LIMIT",
             "请求触发服务商限流；已完成批次已保存，稍等片刻后点击继续即可。",
@@ -112,7 +121,9 @@ def classify_error(exc: BaseException) -> tuple[str, str]:
             "请检查系统虚拟内存（页面文件）是否已设为自动管理且 C 盘空间充足。",
         )
     if "找不到" in text and ("运行环境" in text or "模型" in text):
-        return "RUNTIME_MISSING", "请在“设备与模型”页面安装或修复对应的本地模型运行环境。"
+        return "RUNTIME_MISSING", "请在“设置 → 模型”里安装或修复对应的本地模型运行环境。"
+    if "文件可能已损坏" in text:
+        return "MEDIA_UNREADABLE", "换一个能正常播放的文件再试。"
     if "句未取得译文：" in text:
         return "PARTIAL_TRANSLATION", "其余译文已保存；可在句子表中筛选未翻译项单独重译。"
     if "部分句子的逐句克隆失败" in text:

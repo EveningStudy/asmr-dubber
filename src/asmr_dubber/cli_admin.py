@@ -56,7 +56,7 @@ def settings_set_command(
         payload = current.model_dump()
         payload[field] = _parse_setting_value(value)
         settings = UserSettings.model_validate(payload)
-        destination = cli.save_user_settings(settings)
+        destination = cli.save_user_settings(settings, changed={field})
     except (AsmrDubberError, ValueError) as exc:
         cli._fail(exc)
     cli.console.print(f"[green]已保存 {field}：[/green]{destination}")

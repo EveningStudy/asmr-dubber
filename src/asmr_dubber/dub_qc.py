@@ -4,8 +4,11 @@ and sentence-boundary silence snapping (E2).
 
 from __future__ import annotations
 
+import gc
 import logging
 import re
+from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -13,11 +16,21 @@ import numpy as np
 import soundfile as sf
 import soxr
 
+from .constants import DUB_CHECK_MODEL
+from .cuda_memory import can_allocate
 from .environment import cached_model_path, resolve_transformers_model_source
 from .models import ProjectSettings, Sentence
 from .zh_phonetics import zh_phonetic_char_cost, zh_syllable_map
 
 logger = logging.getLogger(__name__)
+
+
+@cache
+def _warn_no_model() -> None:
+    """Say it once, not for every dubbed line."""
+
+    logger.warning("未找到可用的本地 ASR 模型（Qwen3-ASR / Faster-Whisper），已跳过配音回听检查。")
+
 
 _SPOKEN_CHARS = re.compile(r"[A-Za-z0-9\u3040-\u30ff\u3400-\u9fff]", re.UNICODE)
 _JA_CONTENT_CHARS = re.compile(r"[\u3041-\u3096\u30a1-\u30fa\u3400-\u9fff]")
@@ -29,6 +42,9 @@ _TRAD_TO_SIMP = str.maketrans(
     "這個人們來時會說愛聽風聲點開關門長間東車馬魚鳥語話請讓給對進還過後裡頭發見覺親體醫雙難願類顯顧",
     "这个人门来时会说爱听风声点开关门长间东车马鱼鸟语话请让给对进还过后里头发见觉亲体医双难愿类显顾",
 )
+
+
+_SENTENCE_PARTICLES = "哦噢喔哟啊呀呢嘛啦"
 
 
 def normalize_for_cer(text: str, language: str = "zh") -> str:
@@ -109,6 +125,61 @@ _FASTER_WHISPER_CANDIDATES = (
 )
 
 
+def dub_check_ready() -> bool:
+    """Whether any model that can listen to a finished dub is installed."""
+
+    return any(
+        cached_model_path(model) is not None
+        for model in (DUB_CHECK_MODEL, *_FASTER_WHISPER_CANDIDATES)
+    )
+
+
+# Loading Qwen3-ASR 1.7B briefly needs the mapped 4.2 GB weights and the model at the same
+# time, 7.6 GB measured.  With 6.5 GB free it failed or took the program down with it.
+_CHECK_MODEL_GB = 10
+
+
+class _CheckModelUnavailable(RuntimeError):
+    """Kept like a model, so that loading is not tried again for every line."""
+
+
+def _check_model(name: str, load: Callable[[], Any]) -> Any:
+    """Load a check model once per pass, stopping the dubbing model if memory is short.
+
+    A dubbing model that stays loaded can take the last of the memory.  Without this every
+    line would count as correct because none of them could be listened to.
+    """
+    from .asr import _session_model
+    from .tts_daemon import daemon_pool_active, evict_tts_daemons
+
+    def load_or_make_room() -> Any:
+        def attempt() -> Any:
+            if not can_allocate(_CHECK_MODEL_GB):
+                raise MemoryError(f"可用内存不到 {_CHECK_MODEL_GB:g} GB")
+            return load()
+
+        # Keep only the text of an error: the exception itself holds the half-loaded weights.
+        try:
+            return attempt()
+        except Exception as exc:
+            error = str(exc)
+        if daemon_pool_active():
+            logger.info("回听模型加载失败，先停下配音模型再试：%s", error)
+            evict_tts_daemons()
+            gc.collect()
+            try:
+                return attempt()
+            except Exception as exc:
+                error = str(exc)
+        logger.warning("回听模型加载失败：%s", error)
+        return _CheckModelUnavailable(error)
+
+    model = _session_model(name, load_or_make_room)
+    if isinstance(model, _CheckModelUnavailable):
+        raise model
+    return model
+
+
 def transcribe_dub_clip(
     audio_path: Path,
     language: str,
@@ -119,14 +190,15 @@ def transcribe_dub_clip(
     Returns ``None`` when no compatible local Chinese/English recognizer is installed,
     so QC degrades gracefully without failing synthesis.
     """
-    from .asr import _session_model
-
-    waveform = _read_16k_mono(audio_path)
+    try:
+        waveform = _read_16k_mono(audio_path)
+    except (OSError, RuntimeError):
+        return ""  # an unreadable take counts as silent, so it is made again
     if len(waveform) < 800 or float(np.max(np.abs(waveform))) < 1e-5:
         return ""
 
     # 1. Prefer Qwen3-ASR if installed (supports zh & en natively in VRAM).
-    qwen_id = "Qwen/Qwen3-ASR-1.7B"
+    qwen_id = DUB_CHECK_MODEL
     if cached_model_path(qwen_id) is not None:
         try:
             import torch
@@ -143,7 +215,7 @@ def transcribe_dub_clip(
             kwargs: dict[str, Any] = {"dtype": dtype, "device_map": device_map}
             if revision is not None:
                 kwargs["revision"] = revision
-            model = _session_model(
+            model = _check_model(
                 f"dub-qc-qwen3:{source}:{device_map}",
                 lambda: Qwen3ASRModel.from_pretrained(source, max_new_tokens=256, **kwargs),
             )
@@ -155,6 +227,8 @@ def transcribe_dub_clip(
                 return_time_stamps=False,
             )
             return str(res[0].text or "").strip() if res else ""
+        except _CheckModelUnavailable:
+            pass
         except Exception as exc:
             logger.warning("Qwen3-ASR 配音回听不可用，尝试 Faster-Whisper：%s", exc)
 
@@ -181,7 +255,7 @@ def transcribe_dub_clip(
                     use_cuda = False
             device = "cuda" if use_cuda else "cpu"
             compute = "float16" if device == "cuda" else "int8"
-            model = _session_model(
+            model = _check_model(
                 f"dub-qc-fw:{fw_path}:{device}",
                 lambda: WhisperModel(str(fw_path), device=device, compute_type=compute),
             )
@@ -193,12 +267,12 @@ def transcribe_dub_clip(
                 condition_on_previous_text=False,
             )
             return "".join(seg.text for seg in segments).strip()
+        except _CheckModelUnavailable:
+            pass
         except Exception as exc:
             logger.warning("Faster-Whisper 配音回听失败，已跳过：%s", exc)
     else:
-        logger.warning(
-            "未找到可用的本地 ASR 模型（Qwen3-ASR / Faster-Whisper），已跳过配音回听检查。"
-        )
+        _warn_no_model()
 
     return None
 
@@ -224,6 +298,11 @@ def dub_asr_check(
     if recognized is None:
         return None, None
     cer = character_error_rate(expected_text, recognized, target_lang)
+    core = norm_expected.rstrip(_SENTENCE_PARTICLES)
+    if target_lang == "zh" and len(core) >= 2 and core != norm_expected:
+        # Recognisers often leave out a soft closing particle that was spoken.
+        heard = normalize_for_cer(recognized).rstrip(_SENTENCE_PARTICLES)
+        cer = min(cer, character_error_rate(core, heard))
     if cer > 0.10:
         preview = recognized[:24] if recognized else "（未识别出语音）"
         return f"配音回听字错率 {cer * 100:.0f}%（识别为「{preview}」）", cer

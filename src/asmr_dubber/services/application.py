@@ -3,9 +3,20 @@
 import os
 from pathlib import Path
 
-from .. import __version__, app_logging, backend_diagnostics, cache_cleanup, runtime_health
+from .. import (
+    __version__,
+    app_logging,
+    backend_diagnostics,
+    cache_cleanup,
+    local_translation,
+    runtime_health,
+    runtime_manager,
+)
+from ..gpu_usage import VRAM_BUSY, busy_values
 from ..localization import catalog
+from ..model_registry import ASR_BACKENDS, TTS_BACKENDS
 from ..models import load_project
+from ..pipeline import default_projects_dir
 from ..platforms import portable_home
 from ..user_settings import resolve_api_key, saved_service_key
 from . import models, onboarding, parameters, presets, settings, updates
@@ -14,6 +25,17 @@ from .media import MediaStore
 from .project_audio import preview_edge_tts_voice
 from .projects import Projects
 from .tasks import ACTIVE, Tasks
+
+
+def _prefixed(report, prefix):
+    def staged(message="", current=0, total=0, **kwargs):
+        if "desc" in kwargs:
+            kwargs["desc"] = f"{prefix}{kwargs['desc']}"
+        else:
+            message = f"{prefix}{message}"
+        report(message, current, total, **kwargs)
+
+    return staged
 
 
 class Application:
@@ -29,6 +51,8 @@ class Application:
         onboarding_needed = onboarding.required(saved, keys)
         return {
             "version": __version__,
+            "windows": os.name == "nt",
+            "default_projects_root": str(default_projects_dir()),
             "parameters": parameters.catalog(),
             "choices": parameters.choices(),
             "settings": saved.model_dump(mode="json"),
@@ -70,7 +94,7 @@ class Application:
         active = [task for task in self.tasks.list() if task["status"] in ACTIVE]
         independent = {"preview_reference", "preview_edge", "health", "diagnostic"}
         if kind not in independent and any(task["kind"] not in independent for task in active):
-            raise ValueError("请等待当前操作结束。")
+            raise ValueError("另一个任务还没做完，等它结束或先停止它。")
         if (kind == "batch" and active) or (
             any(task["kind"] == "batch" for task in active) and kind != "preview_reference"
         ):
@@ -89,10 +113,7 @@ class Application:
             return self.tasks.resume(identifier)
 
     def _require_batch_queue(self, request):
-        queue = self.batch.list()
-        if request.get("plan"):
-            queue = [p for p in queue if p["plan_id"] == request["plan"]]
-        if not queue:
+        if not self.batch.chosen(request):
             raise ValueError("队列没有作品：请先添加作品，再开始处理。此次未启动批量任务。")
 
     def update_settings(self, changes, project=None, revision=None):
@@ -100,13 +121,17 @@ class Application:
             self.tasks.assert_idle(str(Path(project).resolve()))
         return settings.update(changes, project, revision)
 
-    def save_table(self, project, rows, revision):
+    def save_table(self, project, rows, revision, dubs=()):
         self.tasks.assert_idle(str(Path(project).resolve()))
-        return self.projects.table(project, rows, revision)
+        return self.projects.table(project, rows, revision, dubs)
 
-    def save_sentence(self, project, row, revision):
+    def delete_project(self, project):
         self.tasks.assert_idle(str(Path(project).resolve()))
-        return self.projects.sentence(project, row, revision)
+        return self.projects.delete(project)
+
+    def save_sentence(self, project, row, revision, dubs=()):
+        self.tasks.assert_idle(str(Path(project).resolve()))
+        return self.projects.sentence(project, row, revision, dubs)
 
     def resolve_proposals(self, project, revision, accept, reject):
         self.tasks.assert_idle(str(Path(project).resolve()))
@@ -197,11 +222,50 @@ class Application:
                     saved_service_key(f"tts:{active.tts_backend}"),
                 )
             return {"message": result}
+        if kind == "auto":
+            return self._run_until(request, report, token, reference)
+        if kind in {"analyze", "translate", "synthesize"}:
+            self._report_busy_video_memory(request, report)
         result = self.projects.action(request, report, token)
         # Task results are persisted and polled; the browser reloads the project itself.
         if "manifest" in result:
             return {key: result[key] for key in ("manifest", "message") if key in result}
         return result
+
+    def _run_until(self, request, report, token, reference):
+        """Run the steps that are still missing, one after the other, up to ``until``."""
+
+        manifest = request["project"]
+        stages = self.projects.pending_stages(manifest, request["until"])
+        for index, stage in enumerate(stages, start=1):
+            prefix = f"[{index}/{len(stages)}] "
+            reference({"kind": "plan_stage", "plan_id": manifest, "stage": stage})
+            active, _ = load_project(manifest)
+            step = {**request, "kind": stage, "revision": active.revision}
+            if stage == "export":
+                step.update(
+                    audio=active.settings.export_audio, language=active.settings.export_subtitles
+                )
+            self.execute(step, _prefixed(report, prefix), token, reference)
+        return {"manifest": manifest, "message": "任务完成"}
+
+    @staticmethod
+    def _report_busy_video_memory(request, report):
+        """Name the program that takes the video memory a local model is about to need."""
+        chosen = load_project(request["project"])[0].settings
+        if request["kind"] == "translate":
+            if chosen.translation_provider != local_translation.PROVIDER:
+                return
+        else:
+            spec = (
+                ASR_BACKENDS.get(chosen.asr_backend)
+                if request["kind"] == "analyze"
+                else TTS_BACKENDS.get(chosen.tts_backend)
+            )
+            if spec is None or spec.runtime == "http" or not spec.minimum_vram_gb:
+                return
+        if busy := busy_values(runtime_manager.detect_hardware().vram_gb):
+            report(VRAM_BUSY.format(**busy))
 
     def storage(self):
         from ..project_origin import project_inventory

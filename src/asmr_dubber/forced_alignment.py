@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import gc
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from pathlib import Path
@@ -11,6 +10,7 @@ import soundfile as sf
 
 from .asr_progress import model_heartbeat
 from .constants import DEFAULT_ALIGNER_MODEL
+from .cuda_memory import release_cuda_memory
 from .environment import cached_model_path, require_cuda, resolve_transformers_model_source
 from .errors import AsmrDubberError
 from .languages import SourceLanguage, qwen_language_name
@@ -76,18 +76,6 @@ def _map_group_items_to_sentences(
         stop = bisect_left(item_starts, cursor)
         mapped.append(items[first:stop])
     return mapped
-
-
-def _cleanup_cuda() -> None:
-    gc.collect()
-    try:
-        import torch
-
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-            torch.cuda.synchronize()
-    except ImportError:
-        pass
 
 
 def _read_alignment_window(path: Path, start: int, end: int) -> np.ndarray:
@@ -211,7 +199,7 @@ def align_sentences_with_qwen(
         return results
     finally:
         del model
-        _cleanup_cuda()
+        release_cuda_memory()
 
 
 def align_script_sentences_with_qwen(
@@ -237,7 +225,7 @@ def align_script_sentences_with_qwen(
     if cached_model_path(model_id) is None:
         raise AsmrDubberError(
             "Qwen3 ForcedAligner 尚未完整安装。可改用“按台词长度估算”，"
-            "或在“设备与模型”中安装进阶组件。"
+            "或在“设置 → 模型”里安装进阶组件。"
         )
     try:
         import torch
@@ -245,7 +233,7 @@ def align_script_sentences_with_qwen(
     except ImportError as exc:
         raise AsmrDubberError(
             "Qwen3 ForcedAligner 运行依赖尚未安装。可改用“按台词长度估算”，"
-            "或在“设备与模型”中安装进阶组件。"
+            "或在“设置 → 模型”里安装进阶组件。"
         ) from exc
 
     use_cuda = settings.asr_device.startswith("cuda")
@@ -371,4 +359,4 @@ def align_script_sentences_with_qwen(
         return report
     finally:
         del model
-        _cleanup_cuda()
+        release_cuda_memory()

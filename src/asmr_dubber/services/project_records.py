@@ -164,7 +164,8 @@ def apply_table(project: DubProject, table: Any) -> bool:
                 raise ProjectError(f"{sentence_id} 说话人编号过长。")
             payload["speaker_id"] = spk or None
         if old is None:
-            parsed.append(Sentence(**payload))
+            status = "translated" if zh_text else "pending"
+            parsed.append(Sentence(**payload, status=status))
             continue
         material_changed = any(
             getattr(old, field) != value
@@ -310,7 +311,7 @@ def apply_single_row(project: DubProject, row: list[Any]) -> bool:
     return changed
 
 
-def _project_asset(project_dir: Path, stored: str | None) -> Path | None:
+def project_asset(project_dir: Path, stored: str | None) -> Path | None:
     if not stored:
         return None
     root = project_dir.resolve()
@@ -357,8 +358,8 @@ def view(project: DubProject, project_dir: Path, status: str) -> ProjectView:
     subtitle_paths = [
         stage_for_ui(path)
         for path in (
-            _project_asset(project_dir, project.subtitle_srt_file),
-            _project_asset(project_dir, project.subtitle_lrc_file),
+            project_asset(project_dir, project.subtitle_srt_file),
+            project_asset(project_dir, project.subtitle_lrc_file),
         )
     ]
     return ProjectView(
@@ -366,23 +367,30 @@ def view(project: DubProject, project_dir: Path, status: str) -> ProjectView:
         source_language=project.source_language,
         rows=project_rows(project),
         output_audio=stage_for_ui(
-            _project_asset(project_dir, project.output_file), preserve_name=False
+            project_asset(project_dir, project.output_file), preserve_name=False
         ),
         stem_audio=stage_for_ui(
-            _project_asset(project_dir, project.chinese_stem_file), preserve_name=False
+            project_asset(project_dir, project.chinese_stem_file), preserve_name=False
         ),
         output_video=stage_for_ui(
-            _project_asset(project_dir, project.output_video_file), preserve_name=False
+            project_asset(project_dir, project.output_video_file), preserve_name=False
         ),
         subtitle_files=[path for path in subtitle_paths if path],
         subtitle_video=stage_for_ui(
-            _project_asset(project_dir, project.subtitle_video_file), preserve_name=False
+            project_asset(project_dir, project.subtitle_video_file), preserve_name=False
         ),
         diagnostics=diagnostics(project),
         status=status,
         revision=project.revision,
         media_duration=project.source.duration_seconds,
     )
+
+
+def unlock_sentences(project: DubProject) -> None:
+    """Let edited lines be replaced; the page asked before it sent the run."""
+
+    for sentence in project.sentences:
+        sentence.review_locked = False
 
 
 def load_view(project_path: str, status: str = "项目已加载。") -> ProjectView:

@@ -1,15 +1,14 @@
 from __future__ import annotations
 
-import base64
 import json
 import shutil
 import subprocess
-from importlib.resources import files
 from pathlib import Path
 
 import numpy as np
 import pytest
 import soundfile as sf
+from frontend_node import FRONTEND, run_in_node
 
 from asmr_dubber.models import DubProject, Sentence, load_project, save_project
 from asmr_dubber.pipeline import create_project
@@ -97,16 +96,17 @@ def test_media_path_traversal_and_non_audio_external_reference_blocked(
     assert snapshot2["external_reference_url"].startswith("/media/")
 
 
-def test_fast_sentence_save_skips_reference_picker_and_reports_deletion(
+def test_fast_sentence_save_skips_reference_scoring_and_reports_deletion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, _proj_dir, manifest = _make_test_project(tmp_path, monkeypatch)
     app = Application(tmp_path / "tasks.json")
 
     def boom(*args, **kwargs):
-        raise AssertionError("Projects.sentence() must not invoke reference_picker()")
+        raise AssertionError("Projects.sentence() must not score reference lines")
 
-    monkeypatch.setattr(project_audio, "reference_picker", boom)
+    monkeypatch.setattr(project_audio, "reference_options", boom)
+    monkeypatch.setattr(project_audio, "recommended_reference_ids", boom)
     row = ["s000001", True, 0.2, 1.5, "おはよう", "早安", "default", 0.0, True, 0.0]
     res = app.save_sentence(str(manifest), row, project.revision)
     assert res["deleted"] is False
@@ -121,23 +121,23 @@ def test_fast_sentence_save_skips_reference_picker_and_reports_deletion(
     assert len(deleted_res["sentences"]) == 1
 
 
-def test_recommended_reference_id_cache_ignores_translation_and_tts_edits(
+def test_recommended_reference_ids_cache_ignores_translation_and_tts_edits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, proj_dir, _manifest = _make_test_project(tmp_path, monkeypatch)
-    project_audio._scored_reference_id.cache_clear()
+    project_audio._scored_reference_ids.cache_clear()
     calls = 0
 
-    def fake_pick(proj, source):
+    def fake_rank(proj, source, vocals=None):
         nonlocal calls
         calls += 1
-        return proj.sentences[0] if proj.sentences else None
+        return list(proj.sentences)
 
     import asmr_dubber.voice_reference as voice_reference
 
-    monkeypatch.setattr(voice_reference, "pick_reference_sentence", fake_pick)
-    first = project_audio.recommended_reference_id(project, proj_dir)
-    assert first == "s000001"
+    monkeypatch.setattr(voice_reference, "rank_reference_sentences", fake_rank)
+    first = project_audio.recommended_reference_ids(project, proj_dir)
+    assert first == ("s000001", "s000002")
     assert calls == 1
 
     # Editing translation text, status, tts_file, or gains must reuse the LRU entry.
@@ -145,13 +145,13 @@ def test_recommended_reference_id_cache_ignores_translation_and_tts_edits(
     project.sentences[0].status = "synthesized"
     project.sentences[0].tts_file = "tts/s000001.wav"
     project.sentences[0].chinese_audio_gain_db = -3.0
-    second = project_audio.recommended_reference_id(project, proj_dir)
-    assert second == "s000001"
+    second = project_audio.recommended_reference_ids(project, proj_dir)
+    assert second == first
     assert calls == 1
 
     # Editing source_text invalidates the cache key.
     project.sentences[0].source_text = "こんにちは"
-    project_audio.recommended_reference_id(project, proj_dir)
+    project_audio.recommended_reference_ids(project, proj_dir)
     assert calls == 2
 
 
@@ -328,72 +328,32 @@ def test_project_operations_same_language_and_target_language_reset(
     assert reloaded.sentences[1].translation_warning is None
 
 
-def test_frontend_js_syntax_and_behavior_in_node() -> None:
+def test_frontend_js_syntax_and_behavior_in_node(tmp_path: Path) -> None:
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is required")
-    frontend = files("asmr_dubber").joinpath("frontend")
-    for js_file in sorted(Path(str(frontend)).glob("*.js")):
+    for js_file in sorted(FRONTEND.glob("*.js")):
         res = subprocess.run(
-            [node, "--check", str(js_file)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
+            [node, "--check", str(js_file)], capture_output=True, text=True, encoding="utf-8"
         )
         assert res.returncode == 0, f"{js_file.name}: {res.stderr}"
 
-    def data_uri(source: str) -> str:
-        return "data:text/javascript;base64," + base64.b64encode(source.encode("utf-8")).decode()
-
-    session_uri = data_uri(frontend.joinpath("session.js").read_text(encoding="utf-8"))
-    review_uri = data_uri(
-        frontend.joinpath("project_review.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-    )
-    revise_uri = data_uri(
-        frontend.joinpath("project_revise.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-        .replace("'./project_review.js'", json.dumps(review_uri))
-    )
-    script = f"""
-const els = new Map([['#search', {{ value: 's02' }}]]);
-globalThis.document = {{
-  documentElement: {{ lang: 'zh-CN' }},
-  querySelector: (s) => els.get(s) || {{ value: '' }},
-  querySelectorAll: () => [],
-  addEventListener() {{}},
-}};
-const {{ state }} = await import({json.dumps(session_uri)});
-const {{ matchesRowFilter }} = await import({json.dumps(revise_uri)});
-const {{ flagsCell }} = await import({json.dumps(review_uri)});
-state.boot = {{ labels: {{}}, locales: {{}} }};
-state.tasks = [];
+    run_in_node(
+        tmp_path,
+        """
+const { matchesRowFilter } = await load('project_revise.js');
+const { problemsHTML } = await load('project_review.js');
+const s1 = line(1, { speaker_id: 'S02', target_text: '' });
+const s2 = line(2, { speaker_id: 'S01', target_text: '', enabled: false });
 state.filter = 'all';
-const s1 = {{ id: 's1', speaker_id: 'S02', enabled: true, source_text: 'hi', target_text: '' }};
-const s2 = {{ id: 's2', speaker_id: 'S01', enabled: false, source_text: 'bye', target_text: '' }};
-if (!matchesRowFilter(s1)) throw new Error('Expected search to match speaker_id');
-els.set('#search', {{ value: '' }});
+el('#search').value = 's02';
+check(matchesRowFilter(s1), 'Expected search to match speaker_id');
+el('#search').value = '';
 state.filter = 'translation';
-if (!matchesRowFilter(s1) || matchesRowFilter(s2)) {{
-  throw new Error('Disabled row leaked into translation filter');
-}}
-state.project = {{
-  replacement_report: {{
-    s1: {{ reasons: ['residual_speech'], recognized_residual: 'こんにちは' }},
-  }},
-}};
-const html = flagsCell(s1);
-if (!html.includes('こんにちは') || html.includes('0.0')) {{
-  throw new Error('Bad residual_speech HTML: ' + html);
-}}
-"""
-    res = subprocess.run(
-        [node, "--input-type=module", "-"],
-        input=script,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
+check(matchesRowFilter(s1) && !matchesRowFilter(s2), 'Disabled row leaked into translation filter');
+const residual = { reasons: ['residual_speech'], recognized_residual: 'こんにちは' };
+state.project = { settings: {}, replacement_report: { s000001: residual } };
+const html = problemsHTML(s1);
+check(html.includes('こんにちは') && !html.includes('0.0'), 'Bad residual_speech HTML: ' + html);
+""",
     )
-    assert res.returncode == 0, res.stderr

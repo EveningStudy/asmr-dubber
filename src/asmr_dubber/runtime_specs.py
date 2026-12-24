@@ -10,6 +10,9 @@ from functools import lru_cache
 from .constants import (
     ASMR_VAD_MODEL,
     DEFAULT_ALIGNER_MODEL,
+    LARGE_GPU_TTS_BACKEND,
+    LARGE_GPU_TTS_VRAM_GB,
+    RECOMMENDED_TTS_BACKEND,
 )
 from .model_registry import ASR_BACKENDS, TTS_BACKENDS, ModelBackend
 
@@ -322,7 +325,7 @@ def recommended_stack_markdown(profile: HardwareProfile | None = None) -> str:
         title = "质量优先（推荐）"
         detail = (
             "日语识别首选 anime-whisper，耳语和动画腔识别最好；疑难音频可再用 Qwen3-ASR 复核。"
-            "翻译用 DeepSeek，配音首选 IndexTTS2；做完全配音版建议再装 IndexTTS-2.5。"
+            "翻译用 DeepSeek，配音用 IndexTTS-2.5，读音更准。"
         )
     elif profile.cuda_available and vram >= 8:
         title = "显存均衡"
@@ -344,6 +347,15 @@ def recommended_stack_markdown(profile: HardwareProfile | None = None) -> str:
             "质量优先的本地克隆模型通常需要 NVIDIA GPU。"
         )
     return f"### 本机建议：{title}\n{detail}"
+
+
+def recommended_tts_backend(profile: HardwareProfile | None = None) -> str:
+    """The local dubbing model that suits this graphics card."""
+    from . import runtime_manager
+
+    profile = profile or runtime_manager.detect_hardware()
+    large = profile.cuda_available and (profile.vram_gb or 0.0) >= LARGE_GPU_TTS_VRAM_GB
+    return LARGE_GPU_TTS_BACKEND if large else RECOMMENDED_TTS_BACKEND
 
 
 def compatibility_note(backend: ModelBackend, profile: HardwareProfile) -> str:

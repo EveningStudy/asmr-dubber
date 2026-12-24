@@ -1,6 +1,6 @@
 中文 | [English](en/CLI.md)
 
-[文档索引](INDEX.md) · [README](../README.md)
+[← 回到 README](../README.md)
 
 # 命令行参考
 
@@ -129,8 +129,8 @@ VAD（语音活动检测）、主识别器、多模型校对和 Qwen3 时间戳�
 至少提供一个参数：
 
 - `--offset-ms`：相对原字幕开始时间的整体偏移，负数提前、正数延后；
-- `--mode`：`fit-window` 在冲突时自动加速；`sequential` 等上一句结束后再播放下一句；
-- `--max-speed`：`fit-window` 模式下的最大自动加速倍速，范围 1.0–4.0。
+- `--mode`：`fit-then-shift`（默认）先自动加速，放不下再顺延；`fit-window` 在冲突时自动加速；`sequential` 等上一句结束后再播放下一句；
+- `--max-speed`：`fit-then-shift` 和 `fit-window` 模式下的最大自动加速倍速，范围 1.0–4.0。
 
 命令会使现有混音和字幕视频失效，但保留逐句 TTS 缓存。`fit-window` 达到速度上限后仍放不下的部分允许重叠；`sequential` 不加速，冲突的下一句顺延，输出可能长于原媒体。
 
@@ -290,7 +290,7 @@ bash scripts/linux/run-ui.sh --host 0.0.0.0 --port 7860
 .\scripts\windows\run-cli.ps1 batch --help
 ```
 
-完整中文字幕直接导入并跳过 ASR/正文翻译，标题翻译另设。重做和覆盖前先备份，见[字幕制作](SUBTITLE_WORKFLOW.md)。`analyze --force` 不会绕过人工确认锁定，须先在网页明确解除。
+完整中文字幕直接导入并跳过 ASR/正文翻译，标题翻译另设。重做和覆盖前先备份，见[字幕制作](USER_GUIDE.md#12-字幕与台本)。`analyze --force` 不会绕过人工确认锁定，须先在网页明确解除。
 
 只重试音频复核、采纳/撤销提案、独立复核对齐目前通过网页提供，没有同名公开 CLI 命令。密钥设置省略 `--key` 会隐藏输入，不要把真实 Key 写入命令历史。
 

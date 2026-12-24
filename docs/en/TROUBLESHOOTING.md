@@ -1,205 +1,221 @@
 English | [中文](../TROUBLESHOOTING.md)
 
-[← All docs](INDEX.md)
+[← Back to the README](../../README.en.md)
 
 # Troubleshooting
 
 ## Do these two things first
 
-**1. Read the error.** When a task fails, the task box on the right shows an error code (such as `API_KEY_MISSING`, `TRANSLATION_RATE_LIMIT`, `CUDA_OOM`, or `RUNTIME_MISSING`), the reason, and a recovery hint; **Log** expands to show more. When filing a bug report, export the redacted log or diagnostic bundle from **Settings → Logs and diagnostics** or the **Batch** page.
+**1. Read the error.** When something fails, the reason and what to do about it appear above the table. **Logs** shows more detail.
 
-**2. Run the environment check.** Open **Settings → Logs and diagnostics** and click **Start check**.
+**2. Check the environment.** Under **Settings → Logs**, choose the model that failed under **System** and click **Check**.
 
-![Logs and diagnostics](../../assets/screenshots/en/logs.png)
+![Logs](../../assets/screenshots/en/logs.png)
 
-It checks the GPU driver, model files and runtime libraries. Click the matching **Repair** for whatever it reports.
+It checks the GPU driver, the model files and the runtime libraries. If something is wrong, click **Repair** next to it.
 
-Whatever the problem, **do not delete the `.asmr-dubber` folder.** Your projects and models are in it.
+Whatever the problem, **don't delete the `.asmr-dubber` folder**. Your works and models are in it.
 
 ## Starting up
 
 **Double-clicking the EXE does nothing, or a window flashes and disappears**
 
-- Make sure you extracted the archive and are not running from inside it.
+- Make sure you extracted the archive and are not running it from inside.
 - Put the program on a short path such as `D:\ASMR-Dubber`, not deep inside folders with spaces and non-ASCII names.
 - Check whether antivirus software blocked it.
 
-**The black window appears but no browser opens**
+**The window opens but stays blank**
 
-Open `http://127.0.0.1:7860` yourself. The black window also prints this address.
+Right-click the ASMR Dubber icon at the bottom right of the screen and choose **Open in the browser**. If it happens every time, set **Show the interface in** to **The browser** under **Settings → General**.
+
+**It says the background service stopped**
+
+Click **Start again** in the window. Everything that was finished is still there, and unfinished tasks are listed with a **Resume** button. If it keeps happening, click **Open the log folder** and attach `launcher.log` to your report.
 
 **The port is already in use**
 
-Usually the previous run was not fully closed. Close the earlier black window and try again.
+Usually the last run didn't close completely. Look for the ASMR Dubber icon at the bottom right of the screen, quit it there and try again.
 
 **Startup is very slow**
 
-The first start, and the first start after updating or moving, prepares the runtime and takes a few minutes. Antivirus scanning many small files also slows it down.
+The first start, and the first one after updating or moving, has to prepare the environment and takes a few minutes. Antivirus scanning many small files also slows it down.
 
 ## Downloading models
 
 **A download fails or is very slow**
 
-- Switch the download source at the top right of the Models page.
-- Check free disk space. Models are unpacked after download and need more room than the size shown.
-- Click **Download** again. What is already downloaded is not fetched twice.
+- Try the other source under **Settings → Models → Download sources**.
+- Check free disk space. Models are unpacked after the download and need more room than the size shown.
+- Click **Resume**. What is already there isn't downloaded again.
 
-**The download finished but the model shows as not installed or incomplete**
+**The download finished but the model doesn't work**
 
-Expand **Details** for that model to see what is missing. Then go to **Settings → Logs and diagnostics**, pick it under **Repair a model runtime**, and click **Repair**.
+Under **Settings → Models** it shows **Repair**; click it. If that doesn't help, choose it under **System** in **Settings → Logs**, click **Check** to see what is missing, then **Repair**.
 
 **Errors like "the file exists but cannot be found"**
 
-Most likely the path is too long. Move the program to a shorter path and enable Windows long path support. See [Installation and models](INSTALLATION.md#1-download-and-extract).
+Most likely the path is too long. Move the program to a shorter path and turn on long paths in Windows. See [Installation and models](../../README.en.md#install).
 
 **DLL or VC++ errors, or exit code 0xC0000135**
 
-Under Logs and diagnostics, select the backend that failed in the **Repair a model runtime** row, then click **Start check** next to **Check runtime**. The end of the report names the exact missing DLL, which file needs it, and what to do:
+Under **System** in **Settings → Logs**, choose the model that failed and click **Check**. The end of the result names the missing DLL, which file needs it, and what to do:
 
-- `VCRUNTIME140`, `MSVCP140`, `VCOMP140` and similar: click **Repair Microsoft VC++ runtime**, then restart the computer.
-- `MFPlat.DLL`, `MFReadWrite.dll` (used by Parakeet): this is Windows Media Foundation. Windows N/KN editions and many stripped-down builds lack it, and the VC++ runtime cannot replace it. Install the **Media Feature Pack** under Windows **Settings → Apps → Optional features → Add an optional feature**, restart and check again; if it cannot be installed, use a different recognition model.
-- `nvcuda.dll`: install or update the NVIDIA graphics driver.
-- A file that belongs to the backend: select it and click **Repair** to reinstall.
+- `VCRUNTIME140`, `MSVCP140`, `VCOMP140` and similar: click **Repair** next to **Microsoft VC++ runtime**, then restart the computer.
+- `MFPlat.DLL`, `MFReadWrite.dll` (used by Parakeet): these are part of Windows media features. N/KN editions and many stripped-down builds lack them, and the VC++ runtime can't replace them. Install the **Media Feature Pack** under Windows **Settings → Apps → Optional features → Add an optional feature**, restart and check again. If it can't be installed, use another recognition model.
+- `nvcuda.dll`: install or update the NVIDIA driver.
+- A file that belongs to the model: choose it and click **Repair** to install it again.
 
-Do not download single DLLs from unknown websites.
+Don't download single DLLs from unknown websites.
 
 ## Recognition
 
 **Out of memory**
 
-- Close other programs using the GPU, such as games or other AI software.
-- Under **More settings** for recognition, set the batch size to 1 and reduce the chunk length.
-- Use a smaller model, or switch the device to CPU.
+- Close other programs that use the GPU, such as games or other AI software.
+- Under **More → All parameters** for recognition, set the batch size to 1 and lower the chunk length.
+- Use a smaller model, or set **Device** to CPU.
 
 **English or Chinese audio comes out as nonsense**
 
-Parakeet and Kotoba only recognise Japanese. Set **Audio language** correctly when creating the project and use Faster-Whisper.
+Parakeet and Kotoba only understand Japanese. Set **Language** correctly when creating the work, and the program uses Faster-Whisper instead.
 
 **Quiet speech is missing**
 
-Turn **Silence detection** off and run recognition again. It skips very quiet parts, and whispers get caught by it.
+Turn off **More → Skip silence** and recognize again. It skips very quiet parts, and whispers can get caught.
 
-**Strange sentences appear in long silences**
+**Strange lines appear in long silences**
 
-The opposite: turn **Silence detection** on. For Japanese works you can use the ASMR-specific detector, which must be downloaded first.
+The opposite: turn **Skip silence** on. For Japanese works you can use the **ASMR** one, which has to be downloaded first.
 
-**The progress bar does not move for a long time**
+**The progress bar doesn't move for a long time**
 
-Loading the model shows no progress, which is normal. Expand **Log** and see whether new lines are appearing. Only if nothing new shows up for several minutes is it stuck.
+There is no progress while a model loads, which is normal. Open **Logs** from the arrow at the top right and see whether new lines appear. It is only stuck if nothing new shows up for several minutes.
 
 ## Translation
 
 **401, 403, or "invalid key"**
 
-The key is wrong, or was entered under a different provider. Enter it again under **Settings → Cloud services**. Also check that **Translation provider** in the project is the one you entered a key for.
+The key is wrong, or was entered for another service. Enter it again under **Settings → Online services** and click **Test translation**. Then check that the work uses the service you entered the key for.
 
 **404 or "model not found"**
 
-The model name is wrong. Check which models your account can use in the provider's console and enter the exact name.
+The name in the **Model** field under the translation service is wrong. Look up which models your account can use on the provider's site and enter the exact name.
 
-**Some sentences have no translation**
+**Some lines have no translation**
 
-Laughter, breathing, "mm" and similar sounds are not translated. That is normal. If a sentence with real content is empty, expand the task log to look for errors, then click **Translate remaining** again.
+Laughter, breathing, "mm" and the like are not translated. That is normal. If a line with real content is empty, click **Translate … left** again.
 
-**A line such as "ご視聴ありがとうございました" appears in a long silence**
+**Lines such as "ご視聴ありがとうございました" appear in a long silence**
 
-Speech models invent such outro phrases on silence or noise. These lines are disabled automatically after recognition (status shows hallucination). Listen first, and enable one manually only if someone really said it.
+Speech models make up closing phrases like this on silence or noise. They are skipped automatically after recognition. If you listen and someone really says it, choose **Don't skip** under **⋯**.
 
-**Some sentences are flagged after translation**
+**Some lines are marked after translation**
 
-When translation finishes it checks its own output: leftover Japanese kana, a line more than 20% over its length budget, a translation identical to the source, or identical to the previous line's translation while the source differs. Redo only the flagged sentences.
+The translation is checked at the end. A line is marked when Japanese kana are left in it, when it is more than 20% over its length budget, when it is the same as the original, or when it repeats the line before although the original doesn't. Select those lines and click **Retranslate**.
 
 **Translation overwrote my edits**
 
-**Translate remaining** never touches existing translations. **Translate everything again** does, and it asks for confirmation first.
+**Translate … left** never touches existing translations. **Retranslate everything** does, and it asks first.
+
+**Offline translation is very slow or doesn't start**
+
+Another program is probably using the memory. Close games, other AI software and browsers with many tabs, then try again. The translation model needs about 7 GB of video memory; if there is less, main memory is used instead, which is much slower. If it doesn't start, the details are in `.asmr-dubber/logs/local-translation.log`.
+
+**"Could not reach the translation server … on this computer"**
+
+You chose a server of your own, such as Ollama or LM Studio, and it isn't running or the address is wrong. Start it and try again. If you don't want to run a server, choose **Offline translation (on this computer)** instead.
 
 ## Dubbing
 
-**Edge TTS returns 403 or voice previews fail**
+**Edge TTS returns 403, or voice previews fail**
 
-Upgrade to 2.2.1 or later, close the program and restart with the new launcher. Older edge-tts 7.2.8 is incompatible with Microsoft's new authentication. The launcher checks and updates the client to a compatible version (at least 7.3.1). No API key or speech-model download is needed.
+Upgrade to 2.2.1 or later, close the program and start it again with the new launcher. The old edge-tts 7.2.8 doesn't work with Microsoft's current sign-in; the launcher updates it to a version that does (7.3.1 or later). You don't need an API key or a new model download.
 
-If 403 persists, retry later or check service access restrictions. HTTP 429 means rate limiting: reduce dubbing concurrency. Missing audio can be a temporary voice or service failure; change voices or retry only failed sentences. Synthesis respects the single-sentence timeout, and previews wait at most 30 seconds. Successful synthesis remains cached.
+If you still get 403, try again later or check whether the service is blocked for you. 429 means too many requests: lower the dubbing concurrency. "No audio received" can be a temporary problem with the voice or the service; change the voice or retry only the failed lines. Each request is limited by **Per-sentence timeout**, and previews wait at most 30 seconds. Finished dubs are kept.
 
-**The voice does not sound like the original at all**
+**"The dub check could not run"**
 
-- Make sure you are using a cloning model such as IndexTTS2. Edge TTS has fixed voices and will not resemble the original.
-- Try another voice reference. One that is too short, too noisy, or has more than one speaker throws the voice off. See the [user guide](USER_GUIDE.md#choose-a-voice-reference).
+There wasn't enough memory for the model that listens to the dub, so misread lines were not looked for. The dub itself is fine. Close other programs and click **Redub everything**, or listen to the important lines yourself.
 
-**I changed one sentence but many need regenerating**
+**The voice sounds nothing like the original**
 
-Editing a translation affects only that sentence. If many are redone, you changed something else as well: the dubbing model, the voice reference, or dubbing parameters. Any of those invalidates the earlier dubs.
+- Make sure you use a cloning model such as IndexTTS2. Edge TTS has fixed voices.
+- Try another reference. One that is too short, too noisy or has more than one speaker throws the voice off. See the [user guide](USER_GUIDE.md#choose-a-reference).
 
-**The first sentence takes a long time to start**
+**I changed one line but many have to be dubbed again**
 
-The model has to load onto the GPU first. Later sentences are much faster.
+Editing a translation affects only that line. If many lines are affected, you changed something else too: the voice model, the reference, or a dubbing parameter. The earlier dubs no longer count after that.
 
-**Pause does not stop immediately**
+**The first line takes a long time**
 
-The sentence being generated has to finish first. A cloud request already sent also has to return.
+The model has to load onto the GPU first. The lines after it are much faster.
+
+**Stop doesn't stop right away**
+
+The line being generated has to finish first. If a request has already gone to an online service, that has to return too.
 
 ## Export
 
 **The dub and the original overlap and are hard to follow**
 
-On the export step, expand **Dubbing timing** and increase **Dub offset (ms)** so the dub comes in later.
+Click **Timing** at the bottom right and raise **Dub delay** so the dub comes in later.
 
 **The dub speeds up and slows down**
 
-When the translation is longer than the original line, the program speeds it up. Shortening the translation is the best fix. You can also lower **Maximum speed-up on overlap**, or switch the timing mode so lines are pushed back instead.
+When a translation takes longer than the original line, the program speeds it up. A shorter translation is the best fix. You can also lower **Max speed-up** under **Export → More**, or set **If dub is longer** to continue after the preceding sentence.
 
 **The dub is too loud or too quiet**
 
-Expand **Volume** and adjust **Relative to original**.
+Change **Dub volume** on the **Export** step. For one line only, use **Line settings**.
 
 **A channel error appears with spatial following on**
 
 Spatial following needs a stereo original. Turn it off for mono audio.
 
-**Export says a sentence has no translation**
+**Export says some lines have no dub**
 
-That sentence has original text but an empty translation. Fill it in, or untick the sentence, and export again.
+**Dub and export** dubs them first. **Export now** leaves only the original voice in those lines. If you don't want a line dubbed at all, select it and choose **⋯ → Skip**.
 
-**The original voice is still audible in the fully dubbed mix**
+**I can still hear the original voice in a full dub**
 
-The most common cause is that recognition did not hear that line; with no sentence there is nothing to replace. In the sentence table choose **Needs checking** to see flagged lines, and compare with the "voice no sentence covers" figures in `mix/replacement-report.json` in the project. The second cause is that vocal separation cannot be perfectly clean. To keep the original of one line, set its **Original voice** to **Keep original**. See [Fully dubbed mix](EXPERIMENTAL_AUDIO.md#fully-dubbed-mix-removing-the-original-voice).
+Most often recognition didn't hear that line: without a line there is nothing to replace. Choose **Problems** in the filter and look for **Original voice may remain**. You can also check the voice that no line covers in `mix/replacement-report.json` in the work's folder. The second cause is that vocal separation is never perfectly clean. To keep the original voice of a line, set **Original** to **Keep** in **Line settings**. See [Full dub](USER_GUIDE.md#14-full-dub).
 
 ## Settings
 
 **I changed a setting and nothing happened**
 
-You probably changed it in the wrong place. **Settings → New project defaults** only affects projects created afterwards. To change the current project, change it inside the project. See [Settings and storage](CONFIGURATION.md#where-to-change-settings).
+You probably changed it in the wrong place. The defaults in **Settings** only affect works created afterwards. To change the current work, use the right side of its page. See [Settings and storage](USER_GUIDE.md#where-to-change-settings).
 
-Batch works the same way: works already in the queue do not follow the defaults. Click **Edit** and save again.
+It is the same in a batch: works in the queue don't follow the defaults. Click **⋯ → Edit** and save.
 
 **The interface is in English but the dub is still Chinese**
 
-The interface language and the dubbing language are separate. Choose the dubbing language under **Dub into** on the dubbing step.
+They are separate. The dub language is chosen when you create a work, and you can change it later under **Dubbing → More**.
 
 ## Batch
 
-**"Pre-start checks failed" when starting**
+**"Not ready yet" after clicking Start**
 
-Before processing any file the program checked disk space, video memory, the translation key (with one minimal request) and the required models. The dialog states the reason for each item: free disk space or change the output location; check the key, quota and network under **Settings → Cloud services**; install missing models on the **Devices and models** page.
+Before touching any file, the program checks disk space, video memory, the translation key (with one small request) and the models. Each item gives its reason. Free up disk space; check the key, your quota and the network under **Settings → Online services**; or download the missing models under **Settings → Models**.
 
-**A yellow "Partly done" in the queue**
+**"Partly done"**
 
-The work finished, but a few sentences failed in translation or dubbing (within the allowed number, by default 3 sentences or 2%). Open it to see the sentences: those without a translation have source-language subtitles only, those without a dub keep the original voice. Open the project to redo the missing ones. Change the limit under **Settings → Batch**.
+The work is finished, but a few lines failed to translate or dub, within the allowed number (3 lines or 2% by default). Expand it to see which: lines without a translation have only the original in the subtitles, and lines without a dub keep the original voice. Open the work to complete them. The limit is under **Settings → Advanced → Batch**.
 
 **A work failed with "more than the N allowed"**
 
-More sentences failed than allowed, which points to a problem with the service or settings rather than a few odd sentences. Read the listed reasons, fix the cause and click **Resume**.
+More lines failed than allowed, which points to a problem with the service or the settings rather than a few odd lines. Read the reasons, fix the cause and click **⋯ → Retry**.
 
-**How to send a batch problem to someone**
+**How do I send a batch problem to someone?**
 
-Click **Export diagnostics** beside the failed or partly done work and attach the zip to an issue. It holds the logs, that work's own log, the settings (no keys), the failed sentence list and the environment check, and never `secrets.json`.
+On a failed or partly done work, click **⋯ → Export diagnostics** and attach the zip to an issue. It has the logs, the work's own log, the settings (no keys), the failed lines and the environment check, and never `secrets.json`.
 
 ## Still stuck
 
-Click **Export** under **Settings → Logs and diagnostics** and attach the log file to an [issue](https://github.com/EveningStudy/asmr-dubber/issues), along with:
+Click **Export** under **Settings → Logs** and attach the file to an [issue](https://github.com/EveningStudy/asmr-dubber/issues), along with:
 
 - what you did and which step failed
-- your GPU model and VRAM
-- which recognition and dubbing models you use
+- your GPU and how much video memory it has
+- which recognition and voice models you use
 
-API keys in the log are hidden automatically, but file paths and work names are not. Look it over before sending.
+API keys are hidden in the log automatically, but file paths and work names are not. Look it over before sending.

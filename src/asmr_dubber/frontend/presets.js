@@ -1,16 +1,11 @@
 import { $, $$, state, api, esc, t, guard, notice } from './session.js';
-import { saveParameters, renderForms } from './forms.js';
+import { saveParameters } from './forms.js';
 
-const GROUPS = [
-  ['quality', '质量档位'],
-  ['output', '成品类型'],
-];
 const same = (a, b) =>
   a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-9) || String(a) === String(b);
 
-function valuesOf(scope) {
-  return scope === 'proj' ? state.project?.settings : state.boot.settings;
-}
+const find = (id) => state.boot.presets.find((item) => item.id === id);
+const valuesOf = (scope) => (scope === 'proj' ? state.project?.settings : state.boot.settings);
 
 // A project can only take project-scoped settings; global defaults take all of them.
 export function presetChanges(preset, scope) {
@@ -25,106 +20,67 @@ export function presetDifferences(preset, scope, values = valuesOf(scope)) {
     .map(([key, wanted]) => ({ key, current: values[key], wanted }));
 }
 
-function shown(parameter, value) {
-  if (typeof value === 'boolean') return t(value ? '开' : '关');
-  const choice = parameter?.options?.find((item) => same(item[1], value));
-  if (choice) return t(choice[0]);
-  return value === '' || value == null ? t('空') : String(value);
-}
-
-function groupHTML(scope, [group, title], values) {
-  const presets = state.boot.presets.filter((preset) => preset.group === group);
-  const scored = presets.map((preset) => ({ preset, diff: presetDifferences(preset, scope, values) }));
-  const exact = scored.find((item) => item.diff.length === 0);
-  const nearest = [...scored].sort((a, b) => a.diff.length - b.diff.length)[0];
-  const buttons = scored
-    .map(
-      ({ preset }) =>
-        `<button data-preset="${esc(preset.id)}" data-preset-scope="${scope}" title="${esc(t(preset.description))}"${
-          exact?.preset === preset ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'
-        }>${esc(t(preset.label))}</button>`,
-    )
-    .join('');
-  let detail = '';
-  if (!exact && nearest) {
-    const rows = nearest.diff
-      .map(({ key, current, wanted }) => {
-        const parameter = state.boot.parameters.find((item) => item.key === key);
-        return `<li><span>${esc(t(parameter?.label || key))}</span><b>${esc(shown(parameter, current))}</b> → ${esc(
-          shown(parameter, wanted),
-        )}</li>`;
-      })
-      .join('');
-    detail = `<details class="pr-diff"><summary>${esc(
-      t('与“{name}”不同的参数：{count} 项', { name: t(nearest.preset.label), count: nearest.diff.length }),
-    )}</summary><ul>${rows}</ul></details>`;
-  }
-  return `<div class="pr-group"><span class="pr-label">${esc(t(title))}</span><div class="seg">${buttons}</div>${detail}</div>`;
-}
-
 export function renderPresets() {
   if (!state.boot?.presets) return;
   $$('.presetbox').forEach((box) => {
-    const scope = box.dataset.scope;
-    const values = valuesOf(scope);
-    const dynamic = $('.pr-dyn', box);
-    if (!values) {
-      dynamic.innerHTML = '';
-      return;
-    }
-    const query = (state.paramQuery[scope] || '').trim();
-    const page = $(scope === 'proj' ? '#project' : '#settings');
-    page.classList.toggle('searching', !!query);
-    const count = query ? $$('.schema .field', page).length : 0;
-    dynamic.innerHTML =
-      GROUPS.map((group) => groupHTML(scope, group, values)).join('') +
-      (query
-        ? `<p class="stat" role="status">${esc(count ? t('{count} 项匹配', { count }) : t('没有匹配的参数'))}</p>`
-        : '');
+    const { scope, group } = box.dataset;
+    const presets = state.boot.presets.filter((preset) => preset.group === group);
+    const exact = presets.find((preset) => presetDifferences(preset, scope).length === 0);
+    const buttons = presets
+      .map(
+        (preset) =>
+          `<button type="button" data-preset="${esc(preset.id)}" data-preset-scope="${scope}" title="${esc(t(preset.description))}"${
+            exact === preset ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'
+          }>${esc(t(preset.label))}</button>`,
+      )
+      .join('');
+    box.innerHTML = `<div class="field"><span class="fl">${t('质量')}</span><span class="control"><span class="seg">${buttons}</span></span></div>`;
   });
 }
 
-async function applyPreset(id, scope) {
-  const preset = state.boot.presets.find((item) => item.id === id);
-  if (!preset) return;
-  if (scope === 'proj' && !state.project) throw new Error(t('请先新建或打开项目。'));
-  const catalog = preset.requires || preset.prefer_requires ? await api('models/list') : { items: [] };
-  const stateOf = (identifier) => catalog.items.find((entry) => entry.id === identifier)?.state;
-  const changes = presetChanges(preset, scope);
+// The changes that turn a project into this product, with what is missing to finish it.
+export async function productChanges(content) {
+  if (content === 'subtitles') return { changes: { export_audio: false }, missing: '' };
+  const preset = find(content === 'replacement' ? 'replacement' : 'bilingual');
+  if (content !== 'replacement')
+    return { changes: { export_audio: true, separation_mix_mode: preset.changes.separation_mix_mode }, missing: '' };
+  const catalog = await api('models/list');
+  const ready = (id) => catalog.items.find((entry) => entry.id === id)?.state === 'ready';
+  const changes = { ...presetChanges(preset, 'proj'), export_audio: true };
   // The preferred backend is a separate install: switch to it only when it is ready.
-  const preferred = preset.prefer_requires && stateOf(preset.prefer_requires) === 'ready';
-  if (preferred) Object.assign(changes, preset.prefer);
-  await saveParameters(changes, scope);
-  const missingRequired = Boolean(
-    preset.requires && stateOf(preset.requires) && stateOf(preset.requires) !== 'ready',
-  );
-  const missingPrefer = Boolean(preset.prefer_requires && !preferred);
-  const parts = [t('已应用预设：{name}', { name: t(preset.label) })];
-  if (missingRequired)
-    parts.push(t('“{name}”需要先在“模型”页安装人声分离模型，否则无法导出。', { name: t(preset.label) }));
-  if (missingPrefer)
-    parts.push(
-      t('“{name}”推荐配合 IndexTTS-2.5，配音时长更贴合原句；在“模型”页装好后再点一次此预设即可切换。', {
-        name: t(preset.label),
-      }),
-    );
-  notice(parts.join('\n'), missingRequired, { sticky: missingRequired });
+  if (preset.prefer_requires && ready(preset.prefer_requires)) Object.assign(changes, preset.prefer);
+  return { changes, missing: preset.requires && !ready(preset.requires) ? preset.requires : '' };
+}
+
+export async function applyProduct(content) {
+  const { changes, missing } = await productChanges(content);
+  // Finished dubs stay valid when only the mix changes, so their own settings are left alone.
+  if (state.project.sentences.some((s) => s.tts_file))
+    for (const key of Object.keys(changes)) if (key.startsWith('tts_')) delete changes[key];
+  await saveParameters(changes, 'proj');
+  if (missing) notice(t('完全配音需要人声分离模型，请先在“设置 → 模型”里下载。'), true);
+}
+
+export function contentOf(settings) {
+  if (!settings.export_audio) return 'subtitles';
+  return settings.separation_mix_mode === 'replace' ? 'replacement' : 'dubbing';
+}
+
+export function renderProduct(project) {
+  const node = $('#product');
+  if (node) node.value = contentOf(project.settings);
 }
 
 export function initializePresets() {
   window.addEventListener('forms-rendered', renderPresets);
-  document.addEventListener('input', (event) => {
-    const field = event.target.closest('.pr-search');
-    if (!field) return;
-    const scope = field.closest('.presetbox')?.dataset.scope || 'def';
-    state.paramQuery[scope] = field.value;
-    renderForms();
-  });
+  $('#product').onchange = guard(() => applyProduct($('#product').value));
   document.addEventListener(
     'click',
     guard(async (event) => {
       const button = event.target.closest('[data-preset]');
-      if (button) await applyPreset(button.dataset.preset, button.dataset.presetScope);
+      if (!button) return;
+      const { preset, presetScope } = button.dataset;
+      await saveParameters(presetChanges(find(preset), presetScope), presetScope);
     }),
   );
 }

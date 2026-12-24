@@ -10,11 +10,12 @@ $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 . (Join-Path $ProjectRoot "scripts\mirrors.ps1")
 $Sources = @(
     @{
-        Source = @((Join-Path $PSScriptRoot "ASMRDubberLauncher.cs"), (Join-Path $PSScriptRoot "LauncherProcess.cs"))
+        Source = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter "*.cs" | Sort-Object Name | ForEach-Object { $_.FullName })
         Output = if ($Output) { $Output } else { Join-Path $ProjectRoot "ASMR-Dubber.exe" }
     }
 )
 
+$WebView = Join-Path $PSScriptRoot "webview2"
 $CompilerCandidates = @(
     (Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
     (Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe")
@@ -33,13 +34,20 @@ foreach ($Item in $Sources) {
         $CompileExitCode = Invoke-ASMRDubberProcess -FilePath $Compiler `
             -ArgumentList (@(
                 "/nologo",
-                "/target:exe",
+                "/target:winexe",
+                "/platform:x64",
                 "/optimize+",
                 "/codepage:65001",
                 "/out:$TemporaryOutput",
                 "/win32icon:$(Join-Path $PSScriptRoot "icon.ico")",
+                "/win32manifest:$(Join-Path $PSScriptRoot "app.manifest")",
                 "/reference:System.dll",
-                "/reference:System.Core.dll"
+                "/reference:System.Core.dll",
+                "/reference:System.Drawing.dll",
+                "/reference:System.Windows.Forms.dll",
+                "/reference:System.Web.Extensions.dll",
+                "/reference:$(Join-Path $WebView "Microsoft.Web.WebView2.Core.dll")",
+                "/reference:$(Join-Path $WebView "Microsoft.Web.WebView2.WinForms.dll")"
             ) + @($Item.Source)) `
             -WorkingDirectory $ProjectRoot
         if ($CompileExitCode -ne 0 -or -not (Test-Path $TemporaryOutput)) {

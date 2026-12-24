@@ -30,7 +30,8 @@ def test_native_startup_binds_requested_address_and_closes_server(monkeypatch):
 
 
 def test_launcher_prepares_only_core_and_portable_builder_excludes_models():
-    source = (ROOT / "launcher/windows/ASMRDubberLauncher.cs").read_text(encoding="utf-8")
+    launcher = sorted((ROOT / "launcher/windows").glob("*.cs"))
+    source = "\n".join(path.read_text(encoding="utf-8") for path in launcher)
     assert '"-Profile Core"' in source
     assert "import asmr_dubber.http_server, av, soundfile" in source
     assert "gradio" not in source
@@ -40,9 +41,8 @@ def test_launcher_prepares_only_core_and_portable_builder_excludes_models():
     assert "frontend/index.html" in builder
     assert "基础包不应包含模型权重" in builder
     assert "secrets.json" not in builder
-    for name in ("ASMRDubberLauncher.cs", "LauncherProcess.cs"):
-        source = (ROOT / "launcher/windows" / name).read_text(encoding="utf-8")
-        assert len(source.splitlines()) < 500
+    for path in launcher:
+        assert len(path.read_text(encoding="utf-8").splitlines()) < 500, path.name
 
 
 def test_released_frontend_assets_are_available_without_optional_interface_packages():

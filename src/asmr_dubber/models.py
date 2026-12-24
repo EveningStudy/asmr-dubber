@@ -272,7 +272,7 @@ class ProjectSettings(BaseModel):
     separation_keep_original: Literal["none", "unvoiced", "manual"] = "none"
     separation_keep_ids: str = ""
     separation_keep_padding_ms: float = Field(default=40, ge=0, le=500)
-    spatial_rtf_enabled: bool = False
+    spatial_rtf_enabled: bool = True
     spatial_rtf_strength: float = Field(default=1, ge=0, le=1)
     spatial_rtf_level_strength: float = Field(default=0.7, ge=0, le=1)
     spatial_rtf_color_strength: float = Field(default=0.35, ge=0, le=1)
@@ -475,7 +475,7 @@ class ProjectSettings(BaseModel):
     translation_chars_per_second: float = Field(default=4.5, ge=2.0, le=12.0)
     # Reject empty, truncated, runaway or clipped dubs and regenerate them.
     tts_quality_check: bool = True
-    tts_asr_quality_check: bool = False
+    tts_asr_quality_check: bool = True
     tts_fit_source_duration: bool = True
     tts_dual_voice_anchor: bool = True
     tts_clone_mode: Literal["stable_reference", "reference_only"] = "stable_reference"
@@ -493,7 +493,7 @@ class ProjectSettings(BaseModel):
         le=MAX_CHINESE_AUTO_SPEED,
     )
     chinese_dubbing_timing_mode: Literal["fit_window", "sequential", "fit_then_shift"] = (
-        "fit_window"
+        "fit_then_shift"
     )
     chinese_gain_db: float = Field(default=0.0, ge=-40.0, le=20.0)
     normalize_chinese_loudness: bool = True
@@ -506,7 +506,7 @@ class ProjectSettings(BaseModel):
     chinese_min_active_rms_dbfs: float = Field(default=-42.0, ge=-60.0, le=-20.0)
     chinese_target_active_rms_dbfs: float = Field(default=-30.0, ge=-50.0, le=-16.0)
     chinese_max_loudness_boost_db: float = Field(default=12.0, ge=0.0, le=30.0)
-    chinese_line_peak_dbfs: float = Field(default=-9.0, ge=-20.0, le=-1.0)
+    chinese_line_peak_dbfs: float = Field(default=-6.0, ge=-20.0, le=-1.0)
     chinese_stem_peak_dbfs: float = Field(default=-3.0, ge=-12.0, le=-0.1)
     chinese_fade_ms: float = Field(default=8.0, ge=0.0, le=100.0)
     replacement_chinese_gain_db: float = Field(default=0.0, ge=-40.0, le=20.0)
@@ -526,6 +526,7 @@ class ProjectSettings(BaseModel):
     replacement_timing_mode: Literal["fit_window", "sequential", "fit_then_shift"] = (
         "fit_then_shift"
     )
+    replacement_shorten_long_lines: bool = True
     replacement_voice_match_strength: float = Field(default=0.85, ge=0.0, le=1.0)
     replacement_bandwidth_extension: bool = True
     replacement_noise_fill: bool = True
@@ -537,6 +538,9 @@ class ProjectSettings(BaseModel):
     mix_peak_protection: bool = True
     mix_peak_limit_dbfs: float = Field(default=-1.0, ge=-6.0, le=-0.1)
     mix_output_mode: Literal["mixed", "stem", "both"] = "both"
+    # What the export step produces; a subtitles-only work never needs dubbing.
+    export_audio: bool = True
+    export_subtitles: Literal["bilingual", "zh", "source", "none"] = "bilingual"
     skip_japanese_fillers: bool = True
     reference_padding_seconds: float = Field(default=0.0, ge=0.0, le=2.0)
     random_seed: int = Field(default=20260722, ge=0)
@@ -646,7 +650,7 @@ class DubProject(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: int = PROJECT_SCHEMA_VERSION
-    app_version: str = "3.0.4"
+    app_version: str = "3.1.0"
     revision: int = Field(default=0, ge=0)
     migration_warnings: list[str] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())

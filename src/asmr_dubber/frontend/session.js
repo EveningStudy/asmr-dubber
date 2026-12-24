@@ -9,12 +9,20 @@ export const state = {
   step: 1,
   filter: 'all',
   speakerFilter: 'all',
+  picked: new Set(),
   language: 'zh',
   saveChain: Promise.resolve(),
   saveError: null,
   seenTasks: new Set(),
-  paramQuery: { def: '', proj: '' },
+  paramQuery: '',
+  timing: null,
 };
+export const ACTIVE = ['queued', 'running', 'cancelling'];
+export const isActive = (task) => ACTIVE.includes(task.status);
+export const icon = (name) => `<svg class="ic"><use href="#i-${name}"/></svg>`;
+export function setPlaying(playing) {
+  $('#playSource')?.classList?.toggle('playing', playing);
+}
 const audioStoppers = new Map();
 export function registerAudioStopper(key, fn) {
   audioStoppers.set(key, fn);
@@ -31,8 +39,7 @@ export function stopAllAudio(except = null) {
       if ((except === 'dub' || except === 'transport') && audio === dub) continue;
       if (typeof audio.pause === 'function') audio.pause();
     }
-    const playBtn = $('#playSource');
-    if (playBtn && except !== 'source' && except !== 'transport') playBtn.textContent = '▶';
+    if (except !== 'source' && except !== 'transport') setPlaying(false);
   }
   for (const [key, fn] of audioStoppers) {
     if (key !== except) fn();
@@ -97,6 +104,12 @@ export function t(source, values = {}) {
   for (const [key, value] of Object.entries(values)) text = text.replaceAll(`{${key}}`, String(value));
   return text;
 }
+// A button to the settings page that a message sends people to, if it names one.
+const SETTINGS_PAGES = [['设置 → 模型', 'models'], ['设置 → 在线服务', 'keys']];
+export function settingsLink(message) {
+  const page = SETTINGS_PAGES.find(([name]) => message?.includes(name));
+  return page ? `<button type="button" class="btn small" data-go="settings" data-set="${page[1]}">${t('去设置')}</button>` : '';
+}
 export function localize(root = document) {
   $$('[data-i18n]', root).forEach((node) => {
     node.dataset.i18nSource ||= node.textContent;
@@ -107,34 +120,46 @@ export function localize(root = document) {
     node.dataset.ariaSource ||= node.getAttribute('aria-label');
     node.setAttribute('aria-label', t(node.dataset.ariaSource));
   });
+  // Toolbar buttons lose their text in a narrow window.
+  $$('[data-tip]', root).forEach((node) => (node.title = node.textContent.trim() || node.getAttribute('aria-label') || ''));
   document.documentElement.lang = state.language === 'en' ? 'en' : 'zh-CN';
-  $$('[data-language]').forEach((button) =>
-    button.classList.toggle('on', button.dataset.language === state.language),
-  );
 }
-export async function api(route, data = {}) {
-  const response = await fetch(`/api/${route}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-ASMR-Token': $('meta[name="asmr-session"]').content },
-    body: JSON.stringify(data),
-  });
+export class OfflineError extends Error {}
+const sessionToken = () => $('meta[name="asmr-session"]').content;
+let renewing = null;
+// A restarted server hands out a new token; the page shell always carries the current one.
+function renewSession(rejected) {
+  if (sessionToken() !== rejected) return Promise.resolve(true);
+  renewing ||= fetch('/', { cache: 'no-store' })
+    .then((response) => (response.ok ? response.text() : ''))
+    .then((html) => {
+      const token = html.match(/name="asmr-session" content="([^"]+)"/)?.[1];
+      if (!token || token === rejected) return false;
+      $('meta[name="asmr-session"]').content = token;
+      window.dispatchEvent(new Event('session-renewed'));
+      return true;
+    })
+    .catch(() => false)
+    .finally(() => (renewing = null));
+  return renewing;
+}
+async function send(route, headers, body, retry = true) {
+  const token = sessionToken();
+  let response;
+  try {
+    response = await fetch(`/api/${route}`, { method: 'POST', headers: { ...headers, 'X-ASMR-Token': token }, body });
+  } catch {
+    throw new OfflineError(t('与后台的连接断开了，正在自动重连。如果已经关闭 ASMR Dubber，请重新打开。'));
+  }
   const result = await response.json();
-  if (!response.ok) throw new Error(result.detail || result.error || response.statusText);
-  return result;
+  if (response.ok) return result;
+  // The request was refused before it ran, so sending it once more cannot repeat any work.
+  if (retry && response.status === 403 && result.error === 'Invalid session token' && (await renewSession(token)))
+    return send(route, headers, body, false);
+  throw new Error(result.detail || result.error || response.statusText);
 }
-export async function upload(file) {
-  const response = await fetch('/api/uploads', {
-    method: 'POST',
-    headers: {
-      'X-ASMR-Token': $('meta[name="asmr-session"]').content,
-      'X-Filename': encodeURIComponent(file.name),
-    },
-    body: file,
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
-  return result;
-}
+export const api = (route, data = {}) => send(route, { 'Content-Type': 'application/json' }, JSON.stringify(data));
+export const upload = (file) => send('uploads', { 'X-Filename': encodeURIComponent(file.name) }, file);
 let noticeTimer, lastNotice = '', lastNoticeAt = 0;
 export function notice(message, error = false, { dedupe = false, sticky = false } = {}) {
   const signature = `${error}:${message}`;
@@ -165,7 +190,7 @@ export function enqueueSave(action) {
     () => {
       state.saveError = null;
       const box = $('#saveState');
-      if (box) box.textContent = t('修改会自动保存');
+      if (box) box.textContent = '';
     },
     (error) => {
       state.saveError = error;
@@ -188,7 +213,18 @@ export const time = (value) => {
     .toString()
     .padStart(2, '0')}:${(n % 60).toFixed(1).padStart(4, '0')}`;
 };
-export const size = (bytes) => `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+// 12:09 or 1:04:20, for reading; `time` keeps the tenths that editing needs.
+export function clock(value) {
+  const total = Math.max(0, Math.floor(Number(value) || 0));
+  const parts = [Math.floor(total / 60) % 60, total % 60].map((n) => String(n).padStart(2, '0'));
+  return total >= 3600 ? `${Math.floor(total / 3600)}:${parts.join(':')}` : parts.join(':');
+}
+export function size(bytes) {
+  const gb = bytes / 1024 ** 3;
+  if (gb >= 100) return `${gb.toFixed(0)} GB`;
+  return gb >= 0.1 ? `${gb.toFixed(1)} GB` : `${Math.max(bytes ? 1 : 0, Math.round(bytes / 1024 ** 2))} MB`;
+}
+export const fileName = (path) => String(path || '').split(/[\\/]/).pop();
 export function options(items, selected) {
   return items
     .map(
@@ -197,25 +233,44 @@ export function options(items, selected) {
     )
     .join('');
 }
+// A row of buttons that acts like a select; `chosen` reads it.
+export function segment(name, items, selected) {
+  const buttons = items
+    .map(
+      ([label, value]) =>
+        `<button type="button" data-value="${esc(value)}"${value === selected ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${esc(t(label))}</button>`,
+    )
+    .join('');
+  return `<span class="control"><span class="seg" data-segment="${esc(name)}">${buttons}</span></span>`;
+}
+export const chosen = (name) => $(`[data-segment="${name}"] .on`)?.dataset.value;
 export function field(label, control, hint = '') {
   return `<div class="field"><div class="fl">${esc(t(label))}${hint ? `<small>${esc(t(hint))}</small>` : ''}</div>${control}</div>`;
 }
-export function dialog(title, body, submitLabel, submit, description = '') {
+export function dialog(title, body, submitLabel, submit, description = '', { wide = false, other = null } = {}) {
+  $('#dialog .sheet')?.classList.toggle('wide', wide);
   $('#dialogTitle').textContent = t(title);
   $('#dialogDescription').textContent = description ? t(description) : '';
   $('#dialogBody').innerHTML = body;
+  $('#dialogBody').onchange = null;
   $('#dialogSubmit').textContent = t(submitLabel);
   $('#dialogSubmit').hidden = !submit;
-  $('#dialogSubmit').onclick = guard(async () => {
-    const button = $('#dialogSubmit');
-    button.disabled = true;
-    try {
-      await submit();
-      $('#dialog').classList.remove('on');
-    } finally {
-      button.disabled = false;
-    }
-  });
+  $('#dialog footer [data-close]').textContent = t(submit ? '取消' : '知道了');
+  $('#dialogOther').textContent = other ? t(other.label) : '';
+  $('#dialogOther').hidden = !other;
+  const buttons = [$('#dialogOther'), $('#dialogSubmit')];
+  const finish = (action) =>
+    guard(async () => {
+      for (const button of buttons) button.disabled = true;
+      try {
+        await action();
+        $('#dialog').classList.remove('on');
+      } finally {
+        for (const button of buttons) button.disabled = false;
+      }
+    });
+  $('#dialogSubmit').onclick = finish(submit);
+  $('#dialogOther').onclick = finish(other?.run);
   $('#dialog').classList.add('on');
   localize($('#dialog'));
 }
@@ -245,22 +300,28 @@ export async function chooseFile(accept = '') {
     input.click();
   });
 }
-export function taskHTML(task) {
-  const active = ['queued', 'running', 'cancelling'].includes(task.status);
+export function taskHTML(task, name = '') {
+  const active = isActive(task);
+  const failed = task.status === 'failed';
   const ratio = task.total > 0 ? Math.min(100, (task.current / task.total) * 100) : 0;
-  const codeBadge = task.error_code && task.status === 'failed'
-    ? ` <span class="error-code-badge">${esc(task.error_code)}</span>`
-    : '';
-  const hintLine = task.error_hint && task.status === 'failed'
-    ? `<div class="error-hint">${esc(t(task.error_hint))}</div>`
-    : '';
-  return `<div class="card taskbox"><div class="row"><div class="grow"><div class="t">${esc(t(task.kind))} · ${esc(t(task.status))}${codeBadge}</div><div class="d">${esc(t(task.error || task.message))}</div>${hintLine}<div class="bar"><i style="width:${ratio}%"></i></div></div>${active ? `<button class="btn" data-cancel="${esc(task.id)}">${t('暂停')}</button>` : ['cancelled', 'failed', 'interrupted'].includes(task.status) ? `<button class="btn" data-resume="${esc(task.id)}">${t('继续')}</button>` : ''}</div><details id="task-log-${esc(task.id)}"${document.getElementById(`task-log-${task.id}`)?.open ? ' open' : ''}><summary>${t('日志')}</summary><pre class="log">${esc(task.logs.join('\n'))}</pre></details></div>`;
+  const hint = failed && task.error_hint ? `<div class="faint">${esc(t(task.error_hint))}</div>` : '';
+  const button = active
+    ? `<button class="btn small" data-cancel="${esc(task.id)}">${t(task.kind === 'download' ? '暂停' : '停止')}</button>`
+    : ['cancelled', 'failed', 'interrupted'].includes(task.status)
+      ? `<button class="btn small" data-resume="${esc(task.id)}">${t('继续')}</button>`
+      : '';
+  const log = `task-log-${esc(task.id)}`;
+  return `<div class="task"><div class="task-line"><span class="grow"><b>${esc([name, t(task.kind)].filter(Boolean).join(state.language === 'en' ? ', ' : '，'))}</b> <span class="${failed ? 'bad' : 'muted'}">${esc(t(task.status))}</span></span>${button}</div>${
+    active ? `<div class="meter"><i style="width:${ratio}%"></i></div>` : ''
+  }<div class="${failed ? 'bad' : 'muted'} task-text">${esc(t(task.error || task.message))}</div>${hint}<details class="more" id="${log}"${
+    document.getElementById(log)?.open ? ' open' : ''
+  }><summary>${t('日志')}</summary><pre class="log">${esc(task.logs.join('\n'))}</pre></details></div>`;
 }
 export async function startTask(kind, extra = {}, project = true) {
   await flushSaves();
   const request = { kind, ...extra };
   if (project) {
-    if (!state.project) throw new Error(t('请先新建或打开项目。'));
+    if (!state.project) throw new Error(t('请先新建或打开作品。'));
     request.project = state.project.manifest;
     request.revision = state.project.revision;
   }
@@ -269,10 +330,11 @@ export async function startTask(kind, extra = {}, project = true) {
   window.dispatchEvent(new Event('tasks-changed'));
   return task;
 }
-export function projectBusy() {
-  return state.tasks.some(
-    (task) =>
-      task.request.project === state.project?.manifest &&
-      ['queued', 'running', 'cancelling'].includes(task.status),
+// Listening to a reference line is a task too, but nothing has to wait for it.
+export const projectTask = () =>
+  state.tasks.find(
+    (task) => isActive(task) && !task.kind.startsWith('preview') && task.request.project === state.project?.manifest,
   );
+export function projectBusy() {
+  return Boolean(state.project && projectTask());
 }

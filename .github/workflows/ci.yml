@@ -56,7 +56,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./ASMR-Dubber.exe --self-test "$env:RUNNER_TEMP\launcher-self-test.txt"
+          # A windowed program returns at once unless it is waited for.
+          Start-Process ./ASMR-Dubber.exe -Wait -ArgumentList '--self-test', "$env:RUNNER_TEMP\launcher-self-test.txt"
           Get-Content "$env:RUNNER_TEMP\launcher-self-test.txt"
       - name: Build distributions
         run: uv build

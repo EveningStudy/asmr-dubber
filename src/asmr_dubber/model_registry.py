@@ -95,10 +95,7 @@ ASR_BACKENDS: dict[str, ModelBackend] = {
         runtime="command",
         default_model="CohereLabs/cohere-transcribe-2.0",
         models=("CohereLabs/cohere-transcribe-2.0",),
-        help=(
-            "Cohere 2B 多语言语音识别与 10ms 词级对齐模型（Apache 2.0），"
-            "独立 Transformers 5 环境；日语自动搭配 ASMR VAD 与轻声提拉，速度快、抗噪强。"
-        ),
+        help="日、英、中三语，速度快，抗噪强",
         setup="在模型页下载；优先 ModelScope，失败后回退官方固定快照。",
         installer="isolated",
         support_level="experimental",
@@ -118,7 +115,7 @@ ASR_BACKENDS: dict[str, ModelBackend] = {
         runtime="command",
         default_model="OpenMOSS-Team/MOSS-Transcribe-Diarize",
         models=("OpenMOSS-Team/MOSS-Transcribe-Diarize",),
-        help="多语言转写、时间戳与说话人标签。独立 Transformers 5 环境；说话人编号仅在分块内有效。",
+        help="日、英、中三语，自带说话人标注",
         setup="在模型页下载；优先 ModelScope，失败后回退官方固定快照。",
         installer="isolated",
         support_level="experimental",
@@ -156,8 +153,8 @@ ASR_BACKENDS: dict[str, ModelBackend] = {
             "grider-transwithai/parakeet-ctc-1.1b-ja::parakeet-ja-gal.nemo",
             "nvidia/parakeet-tdt_ctc-0.6b-ja",
         ),
-        help="日语专用 FastConformer。默认 1.1B 质量优先，0.6B 适合低资源设备。",
-        setup="在“设备与模型”页安装 CrispASR 和两款经过校验的 F16 模型。",
+        help="只支持日语，低配电脑可以选 0.6B 版",
+        setup="在“设置 → 模型”里安装 CrispASR 和两款经过校验的 F16 模型。",
         tested_default=True,
         support_level="verified",
         devices=("cpu", "cuda"),
@@ -177,8 +174,7 @@ ASR_BACKENDS: dict[str, ModelBackend] = {
         runtime="optional_python",
         default_model="Qwen/Qwen3-ASR-1.7B",
         models=("Qwen/Qwen3-ASR-1.7B", "jaykwok/Qwen3-ASR-1.7B-JA-Anime-Galgame"),
-        help="阿里通义的识别模型，配合 Qwen3 ForcedAligner 输出逐字时间戳；"
-        "另有社区的日语动画/Galgame 微调版。实验性。",
+        help="通义的识别模型，另有日语动画、Galgame 微调版",
         setup="点击安装会下载两款 Qwen3-ASR 模型、时间戳对齐和 ASMR VAD（均已有国内镜像）。",
         tested_default=False,
         support_level="experimental",
@@ -196,14 +192,12 @@ ASR_BACKENDS: dict[str, ModelBackend] = {
     ),
     "anime_whisper": ModelBackend(
         id="anime_whisper",
-        label="anime-whisper 日语（推荐）",
+        label="anime-whisper（推荐）",
         kind="asr",
         runtime="optional_python",
         default_model="litagin/anime-whisper",
         models=("litagin/anime-whisper",),
-        help="在动画和游戏语音上微调的 Kotoba-Whisper，擅长耳语和成人向台词，"
-        "文字准确度高于 Parakeet；先用 ASMR 专用 VAD 切段，再用 Qwen3 ForcedAligner 补"
-        "逐字时间戳。需要“进阶”档位的组件，未安装时会自动改用 Parakeet。",
+        help="只支持日语，擅长耳语和成人向台词",
         setup="“进阶”档位会安装运行依赖；点击安装会下载 anime-whisper、"
         "时间戳对齐和 ASMR VAD 模型（均已有国内镜像）。",
         tested_default=True,
@@ -231,7 +225,7 @@ ASR_BACKENDS: dict[str, ModelBackend] = {
             "kotoba-tech/kotoba-whisper-v2.1",
             "kotoba-tech/kotoba-whisper-v2.0",
         ),
-        help="日本语料蒸馏的 Whisper，适合作为 Parakeet 的质量复核模型。",
+        help="只支持日语，适合用来复核 Parakeet",
         setup="“进阶”档位会安装运行依赖和 v2.2 模型。",
         tested_default=True,
         support_level="verified",
@@ -262,10 +256,7 @@ ASR_BACKENDS: dict[str, ModelBackend] = {
             "medium",
             "small",
         ),
-        help=(
-            "CTranslate2 版 Whisper，支持日语/英语、词级时间戳和可选后端 VAD。"
-            "英语项目会自动使用该后端并排除日语专用 Kotoba 模型。"
-        ),
+        help="日、英、中三语，英语作品默认用它",
         setup="“进阶”档位会安装运行依赖和 large-v2 模型。",
         tested_default=True,
         support_level="verified",
@@ -287,17 +278,14 @@ ASR_BACKENDS: dict[str, ModelBackend] = {
 TTS_BACKENDS: dict[str, ModelBackend] = {
     "indextts2_5": ModelBackend(
         id="indextts2_5",
-        label="IndexTTS-2.5 本地音色克隆",
+        label="IndexTTS-2.5",
         kind="tts",
         runtime="command",
         default_model="IndexTTS-2.5",
         models=("IndexTTS-2.5",),
-        help=(
-            "多语言零样本音色克隆，支持独立情绪参考、文字情绪、八维情绪向量、"
-            "时长控制和发音标注。程序逐句复用已加载模型与参考条件。"
-        ),
+        help="克隆原声音色，支持多语言和时长控制",
         setup=(
-            "在“设备与模型”页安装。运行环境和模型与旧 IndexTTS2 完全隔离；"
+            "在“设置 → 模型”里安装。运行环境和模型与旧 IndexTTS2 完全隔离；"
             "使用固定 SHA-256 的 ModelScope 模型包；失败时保留断点供重试。"
         ),
         reference_audio=True,
@@ -320,17 +308,14 @@ TTS_BACKENDS: dict[str, ModelBackend] = {
     ),
     "indextts2": ModelBackend(
         id="indextts2",
-        label="IndexTTS2 本地音色克隆（推荐）",
+        label="IndexTTS2",
         kind="tts",
         runtime="command",
         default_model="IndexTTS2",
         models=("IndexTTS2",),
-        help=(
-            "零样本音色克隆，可把音色参考和情绪控制分开。音色参考不要求转写；"
-            "可用文本情绪或情绪向量，随机采样会降低克隆一致性。"
-        ),
+        help="克隆原声音色，音色和情绪可以分开控制",
         setup=(
-            "在“设备与模型”页一键安装；也可在 Windows 运行 "
+            "在“设置 → 模型”里一键安装；也可在 Windows 运行 "
             "`./scripts/windows/install-indextts2.ps1`，Linux 运行 "
             "`bash scripts/linux/install-indextts2.sh`。程序会自动调用隔离环境；"
             "也可手工准备官方仓库和 checkpoints 后填写模型目录。"
@@ -342,7 +327,7 @@ TTS_BACKENDS: dict[str, ModelBackend] = {
         support_level="verified",
         devices=("cpu", "cuda"),
         minimum_vram_gb=6,
-        recommended_vram_gb=10,
+        recommended_vram_gb=8,
         disk_gb=20,
         installer="isolated",
         homepage="https://github.com/index-tts/index-tts",

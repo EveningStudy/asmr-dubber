@@ -479,12 +479,39 @@ def quiet_machine(home, monkeypatch):
         "backend_status",
         lambda spec, settings=None: runtime_manager.BackendStatus("ready", "可用"),
     )
+    monkeypatch.setattr("asmr_dubber.dub_qc.dub_check_ready", lambda: True)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-not-a-real-key")
     return home
 
 
 def by_id(report):
     return {check.id: check for check in report.checks}
+
+
+def test_preflight_warns_when_the_dub_check_model_is_missing(quiet_machine, monkeypatch):
+    monkeypatch.setattr("asmr_dubber.dub_qc.dub_check_ready", lambda: False)
+    report = batch_preflight.run_preflight([make_plan(quiet_machine)], network=False)
+    assert report.ok and by_id(report)["dub_check"].status == WARN
+
+
+def test_preflight_for_offline_translation_only_looks_for_the_model(quiet_machine, monkeypatch):
+    from asmr_dubber import backend_diagnostics, local_translation
+    from asmr_dubber.user_settings import UserSettings
+
+    monkeypatch.setattr(
+        backend_diagnostics, "test_translation_api", lambda *_: pytest.fail("must not load it")
+    )
+    user = UserSettings(
+        translation_provider="local_llm", translation_model=local_translation.DEFAULT_MODEL
+    )
+    monkeypatch.setattr(local_translation, "installed_model_ids", list)
+    report = batch_preflight.run_preflight([make_plan(quiet_machine)], settings=user)
+    assert by_id(report)["translation"].status == FAIL
+    monkeypatch.setattr(
+        local_translation, "installed_model_ids", lambda: [local_translation.DEFAULT_MODEL]
+    )
+    report = batch_preflight.run_preflight([make_plan(quiet_machine)], settings=user)
+    assert by_id(report)["translation"].status == OK
 
 
 def test_preflight_passes_on_a_healthy_machine_and_never_uses_the_network(
@@ -551,7 +578,7 @@ def test_preflight_reports_missing_models(quiet_machine, monkeypatch):
     )
     report = batch_preflight.run_preflight([make_plan(quiet_machine)], network=False)
     failed = [c for c in report.checks if c.id == "models"]
-    assert failed and all(c.status == FAIL and "设备与模型" in c.message for c in failed)
+    assert failed and all(c.status == FAIL and "设置 → 模型" in c.message for c in failed)
 
 
 def test_replacement_needs_the_separation_model(quiet_machine, monkeypatch):

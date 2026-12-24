@@ -3,6 +3,7 @@ import threading
 
 import httpx
 import pytest
+from frontend_node import FRONTEND, run_in_node
 
 from asmr_dubber.errors import ProjectError
 from asmr_dubber.http_server import CONTENT_SECURITY_POLICY, Server
@@ -153,24 +154,13 @@ def test_service_errors_are_chinese_with_english_catalog_entries():
                 )
 
 
-def test_frontend_save_recovery_compare_stale_and_busy_pagination_contracts():
-    import base64
-    import json
-    import shutil
-    import subprocess
-    from importlib.resources import files
+def test_frontend_save_recovery_compare_stale_and_busy_pagination_contracts(tmp_path):
+    app_js = FRONTEND.joinpath("app.js").read_text(encoding="utf-8")
+    projects_js = FRONTEND.joinpath("projects.js").read_text(encoding="utf-8")
 
-    from asmr_dubber.localization import catalog
-
-    root = files("asmr_dubber").joinpath("frontend")
-    app_js = root.joinpath("app.js").read_text(encoding="utf-8")
-    projects_js = root.joinpath("projects.js").read_text(encoding="utf-8")
-
-    # pollTasks adds seenTasks only after project refresh succeeds, and syncs all busy controls.
-    seen_pos = app_js.index("state.seenTasks.add(key)")
-    refresh_pos = app_js.index("api('projects/get'")
-    assert seen_pos > refresh_pos
-    assert "syncProjectControls()" in app_js
+    # A finished task counts as seen only after the page has taken over its result.
+    assert app_js.index("await finishTask(task)") < app_js.index("state.seenTasks.add(key)")
+    assert "projectTasksChanged()" in app_js
 
     for selector in (
         "#reviseTranslations",
@@ -180,107 +170,45 @@ def test_frontend_save_recovery_compare_stale_and_busy_pagination_contracts():
         "#disableFailed",
         "#importTranscript",
         "#changeReference",
-        "#addSentence",
-        "#deleteSentence",
         '#rows input[type="checkbox"]',
         "#rows select",
-        "#rows [data-candidates]",
-        "#rows [data-take]",
+        "[data-candidates]",
+        "[data-take]",
         "contenteditable",
     ):
         assert selector in projects_js, selector
     assert "filteredSentences()" in projects_js
-    assert "renderVirtualRows(sentences, selected" in projects_js
+    assert "renderVirtualRows(sentences, state.selected" in projects_js
 
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("Node is required to run frontend ESM behavior checks")
+    run_in_node(
+        tmp_path,
+        """
+const session = await load('session.js');
+const failing = (text) => async () => { throw new Error(text); };
+const messageOf = (run) => run().then(() => '', (error) => error.message);
+same(await messageOf(() => session.enqueueSave(failing('conflict'))), 'conflict');
+same(await messageOf(() => session.flushSaves()), 'conflict');
+// Later saves and page changes must never wait for a failed save again.
+await session.flushSaves();
+session.enqueueSave(failing('second')).catch(() => {});
+await session.flushSaves({ ignoreError: true });
+same(state.saveError, null);
 
-    session_uri = (
-        "data:text/javascript;base64,"
-        + base64.b64encode(root.joinpath("session.js").read_bytes()).decode()
-    )
-    compare_source = (
-        root.joinpath("compare_player.js")
-        .read_text(encoding="utf-8")
-        .replace("'./session.js'", json.dumps(session_uri))
-    )
-    compare_uri = (
-        "data:text/javascript;base64," + base64.b64encode(compare_source.encode("utf-8")).decode()
-    )
-    script = f"""
-const nodes = new Map();
-function makeNode(id) {{
-  return {{
-    id, hidden: false, textContent: '', innerHTML: '', value: 0, max: 0, checked: false,
-    classList: {{ toggle() {{}}, add() {{}}, remove() {{}} }},
-    querySelector: () => ({{ onclick: null }}),
-    querySelectorAll: () => [],
-  }};
-}}
-globalThis.document = {{
-  documentElement: {{ lang: 'zh-CN' }},
-  querySelector: (sel) => {{
-    if (!nodes.has(sel)) nodes.set(sel, makeNode(sel));
-    return nodes.get(sel);
-  }},
-  querySelectorAll: () => [],
-}};
-globalThis.Audio = class {{
-  constructor() {{ this.preload = ''; this.muted = false; this.src = ''; this.currentTime = 0; }}
-  pause() {{}}
-  removeAttribute() {{}}
-}};
-const s = await import({json.dumps(session_uri)});
-s.state.boot = {{ locales: {json.dumps(catalog(), ensure_ascii=False)}, labels: {{}} }};
-let directErr = '';
-try {{
-  await s.enqueueSave(async () => {{ throw new Error('conflict'); }});
-}} catch (err) {{
-  directErr = err.message;
-}}
-let firstFlush = '';
-try {{
-  await s.flushSaves();
-}} catch (err) {{
-  firstFlush = err.message;
-}}
-// Subsequent flushSaves and ignoreError navigations must never deadlock!
-await s.flushSaves();
-let ignored = false;
-s.enqueueSave(async () => {{ throw new Error('second'); }}).catch(() => {{}});
-await s.flushSaves({{ ignoreError: true }});
-ignored = s.state.saveError === null;
-
-const c = await import({json.dumps(compare_uri)});
-const project = {{
-  source: {{ duration_seconds: 12 }},
+const player = await load('player.js');
+state.project = {
+  sentences: [],
   compare_tracks: [
-    {{ key: 'source', url: '/m/s', stale: false }},
-    {{ key: 'bilingual', url: '/m/b', stale: true, modified: 10 }},
-    {{ key: 'replacement', url: '/m/r', stale: false, modified: 20 }},
+    { key: 'source', url: '/m/s' },
+    { key: 'bilingual', url: '/m/b', stale: true, modified: 10 },
+    { key: 'replacement', url: '/m/r', stale: false, modified: 20 },
   ],
-}};
-s.state.language = 'zh';
-c.renderCompare(project);
-const zhHtml = nodes.get('#compareTracks').innerHTML;
-s.state.language = 'en';
-c.renderCompare(project);
-const enHtml = nodes.get('#compareTracks').innerHTML;
-console.log(JSON.stringify({{ directErr, firstFlush, ignored, zhHtml, enHtml }}));
-"""
-    proc = subprocess.run(
-        [node, "--input-type=module"],
-        input=script,
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-        check=True,
+};
+state.language = 'zh';
+const chinese = player.modesHTML();
+check(chinese.includes('双语版（旧）') && chinese.includes('>完全配音<'), chinese);
+state.language = 'en';
+const english = player.modesHTML();
+check(english.includes('Bilingual (outdated)'), english);
+check(!english.includes('Full dub (outdated)'), english);
+""",
     )
-    out = json.loads(proc.stdout)
-    assert out["directErr"] == "conflict"
-    assert out["firstFlush"] == "conflict"
-    assert out["ignored"] is True
-    assert "双语版（旧）" in out["zhHtml"] and 'class="stale"' in out["zhHtml"]
-    assert "完全配音版（旧）" not in out["zhHtml"]
-    assert "Bilingual mix (outdated)" in out["enHtml"]

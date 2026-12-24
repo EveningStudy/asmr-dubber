@@ -3,6 +3,7 @@
 import inspect
 import json
 import threading
+import time
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -127,6 +128,8 @@ class Batch:
             task_content=content,
             settings=defaults,
         )
+        # Saving puts the work back in line, even when an earlier run already finished it.
+        plan["saved_at"] = time.time()
         with self.lock:
             queue = self.list()
             queue = (
@@ -153,13 +156,19 @@ class Batch:
         with self.lock:
             return self._save(batch_queue.toggle_plan_rebuild(self.list(), identifier))
 
-    def preflight(self):
+    def chosen(self, request):
+        """The works a run is for: one of them, the listed ones, or all."""
+
+        wanted = [request["plan"]] if request.get("plan") else request.get("plans") or []
+        return [item for item in self.list() if not wanted or item["plan_id"] in wanted]
+
+    def preflight(self, plans=()):
         """The checks a batch start runs, on demand: disk, video memory, key and models."""
 
         from .batch_plan import deserialize_plan
         from .batch_preflight import run_preflight
 
-        queue = self.list()
+        queue = self.chosen({"plans": plans})
         if not queue:
             raise ValueError("队列没有作品：请先添加作品，再做开始前检查。")
         return run_preflight([deserialize_plan(item) for item in queue]).as_dict()
@@ -219,12 +228,10 @@ class Batch:
                 self._save(queue)
 
     def run(self, request, report, token, reference):
-        queue = self.list()
+        queue = self.chosen(request)
         with self.lock:
             self.finished = set()
             self.running = True
-        if request.get("plan"):
-            queue = [item for item in queue if item["plan_id"] == request["plan"]]
         if not queue:
             self.running = False
             raise ValueError("队列没有作品：请先添加作品，再开始处理。此次未处理任何文件。")

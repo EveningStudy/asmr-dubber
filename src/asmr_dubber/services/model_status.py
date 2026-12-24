@@ -29,7 +29,7 @@ def indextts_installation_status(model_path: Any) -> str:
         + [name + "/" for name in INDEXTTS_REQUIRED_DIRS if not (directory / name).is_dir()]
     )
     if executable is None:
-        return "运行环境未安装。请在“设备与模型”中安装 IndexTTS2。"
+        return "运行环境未安装。请在“设置 → 模型”里安装 IndexTTS2。"
     if missing:
         preview = "、".join(missing[:5])
         suffix = f" 等 {len(missing)} 项" if len(missing) > 5 else ""
@@ -55,7 +55,7 @@ def indextts25_installation_status(model_path: Any) -> str:
         + [name + "/" for name in INDEXTTS25_REQUIRED_DIRS if not (directory / name).is_dir()]
     )
     if executable is None:
-        return "运行环境未安装。请在“设备与模型”中安装 IndexTTS-2.5。"
+        return "运行环境未安装。请在“设置 → 模型”里安装 IndexTTS-2.5。"
     if missing:
         preview = "、".join(missing[:5])
         suffix = f" 等 {len(missing)} 项" if len(missing) > 5 else ""

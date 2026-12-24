@@ -877,5 +877,5 @@ def test_frontend_batch_controls_present() -> None:
         "batchRefCountdown",
     ):
         assert marker in batch_js
-    for marker in ("ACTIVE_STATUSES", "data-open-batch-project", "打开项目", "重新处理"):
+    for marker in ("isActive", "data-open-batch-project", "打开作品"):
         assert marker in view_js

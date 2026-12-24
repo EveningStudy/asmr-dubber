@@ -470,6 +470,8 @@ def extract_waveform_peaks(
     start_seconds: float,
     end_seconds: float,
     bins: int = 160,
+    *,
+    normalize: bool = True,
 ) -> list[float]:
     """Read bounded waveform amplitude peaks for ``[start_seconds, end_seconds]``."""
     import subprocess
@@ -487,8 +489,21 @@ def extract_waveform_peaks(
             count = max(1, min(handle.frames - first, round((t1 - t0) * rate)))
             if count > 0:
                 handle.seek(first)
-                block = handle.read(count, dtype="float32", always_2d=True)
-                samples = np.max(np.abs(block), axis=1) if block.size else np.zeros(0, np.float32)
+                # A whole recording does not fit in memory; keep the peak of every short step.
+                step = max(1, count // (n_bins * 8))
+                parts = [
+                    np.maximum.reduceat(
+                        np.max(np.abs(block), axis=1), np.arange(0, len(block), step)
+                    )
+                    for block in handle.blocks(
+                        blocksize=step * max(1, 1_048_576 // step),
+                        frames=count,
+                        dtype="float32",
+                        always_2d=True,
+                    )
+                    if block.size
+                ]
+                samples = np.concatenate(parts) if parts else np.zeros(0, np.float32)
     except (OSError, RuntimeError):
         samples = None
     if samples is None:
@@ -526,5 +541,5 @@ def extract_waveform_peaks(
         else 0.0
         for i in range(n_bins)
     ]
-    ceiling = max(max(peaks), 1e-4)
+    ceiling = max(max(peaks), 1e-4) if normalize else 1.0
     return [round(min(1.0, val / ceiling), 4) for val in peaks]

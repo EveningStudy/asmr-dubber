@@ -45,6 +45,7 @@ LLM_RECONCILIATION_PROVIDERS = frozenset(
         "gemini",
         "openai_compatible",
         "sensenova",
+        "local_llm",
     }
 )
 
@@ -225,6 +226,7 @@ def reconcile_script_sentences(
                 available_script = script_items[script_cursor : script_cursor + window_size]
                 batch = ScriptReconciliationBatch(recognized_batch, available_script)
                 expected_ids = [sentence.id for sentence in batch.recognized]
+                translator.expected_reply = ("corrections", [(key, "") for key in expected_ids])
                 last_error: Exception | None = None
                 result: dict[str, str] | None = None
                 selected_script_ids: list[str] = []
@@ -309,6 +311,7 @@ def reconcile_script_sentences(
                             consumed_ends=new_ends,
                         )
                         translator.system_prompt = messages[0]["content"]
+                        translator.expected_reply = ("corrections", [(sentence.id, "")])
                         try:
                             single_content, limited = translator._request(messages, job_id)
                             if limited:

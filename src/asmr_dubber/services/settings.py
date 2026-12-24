@@ -30,6 +30,12 @@ from . import project_operations
 
 class Settings(UserSettings):
     ui_language: str = Field(default="zh", pattern="^(zh|en)$")
+    # How the Windows launcher shows the interface: its own window, or the default browser.
+    ui_mode: str = Field(default="window", pattern="^(window|browser)$")
+    ui_theme: str = Field(default="system", pattern="^(system|light|dark)$")
+    ui_notifications: bool = True
+    # Where a new work pauses for the user: after recognition, after translation, or not at all.
+    default_stop_after: str = Field(default="translate", pattern="^(analyze|translate|export)$")
     open_browser: bool = True
     download_source: str = Field(default="modelscope", pattern="^(modelscope|original)$")
     # A work stays deliverable when it loses at most max(count, percent % of its
@@ -120,13 +126,19 @@ def update(changes, project=None, revision=None):
         values = current().model_dump()
         values.update(changes)
         configured = Settings.model_validate(values)
-        save_user_settings(UserSettings.model_validate(configured.model_dump()))
+        save_user_settings(
+            UserSettings.model_validate(configured.model_dump()), changed=changes.keys()
+        )
         from ..storage import atomic_write_text
 
         preferences = {
             name: getattr(configured, name)
             for name in (
                 "ui_language",
+                "ui_mode",
+                "ui_theme",
+                "ui_notifications",
+                "default_stop_after",
                 "open_browser",
                 "download_source",
                 "batch_failure_budget_count",

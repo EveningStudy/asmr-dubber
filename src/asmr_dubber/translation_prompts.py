@@ -60,13 +60,19 @@ _SYSTEM_PROMPT_TEMPLATE = _load_prompt("translation.md")
 _DEEPSEEK_STRUCTURE_PROMPT = _load_prompt("translation-structure.md")
 _SCRIPT_RECONCILIATION_PROMPT = _load_prompt("script-reconciliation.md")
 
+# Added in 3.1.0: breathing cues used to be dropped as breathing sounds.
+GUIDANCE_RULE = (
+    "\n   让听者跟着做的口令是台词，不是声音，例如「吸って」「吐いて」「力抜いて」，"
+    '要译成“吸气”“呼气”“放松”，`kind` 为 "speech"。'
+)
+
 _SOURCE_PROMPT_VALUES: dict[SpeechSourceLanguage, tuple[str, str, str]] = {
     "ja": (
         "日语",
         "日语中的「あ」「え」「う」「ん」「ふふ」「えーと」",
         "\n   日语中的「しこしこ」「シコシコ」及其罗马字转写 “shiko shiko” 或 “shikoshiko” "
         '一律按动作或摩擦拟声处理（`kind` 为 "sound"），不得翻译成“撸”“撸撸”等会被合成语音的文字；'
-        "同项还有实义台词时只翻译台词。",
+        "同项还有实义台词时只翻译台词。" + GUIDANCE_RULE,
     ),
     "en": ("英语", "英语中的 “uh”“um”“erm”", ""),
     "zh": ("中文", "中文中的“呃”“嗯……”", ""),

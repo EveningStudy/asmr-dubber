@@ -139,6 +139,7 @@ _GENERAL_LLM_PROVIDERS = frozenset(
         "gemini",
         "openai_compatible",
         "sensenova",
+        "local_llm",
     }
 )
 

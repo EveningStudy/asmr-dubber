@@ -3,6 +3,7 @@ import os
 import stat
 from pathlib import Path
 
+from asmr_dubber.services import settings as settings_service
 from asmr_dubber.user_settings import (
     PROVIDER_PRESETS,
     UserSettings,
@@ -169,8 +170,8 @@ def test_legacy_packaged_prompt_is_not_migrated_as_a_custom_english_prompt() -> 
 def test_default_relative_chinese_loudness_matches_saved_project_default() -> None:
     settings = UserSettings()
 
-    assert settings.chinese_relative_loudness_db == -8.0
-    assert settings.to_project_settings().chinese_relative_loudness_db == -8.0
+    assert settings.chinese_relative_loudness_db == -4.0
+    assert settings.to_project_settings().chinese_relative_loudness_db == -4.0
 
 
 def test_legacy_user_setting_migrates_index_text_emotion() -> None:
@@ -220,8 +221,8 @@ def test_default_translation_uses_deepseek_flash() -> None:
     settings = UserSettings()
 
     assert settings.translation_provider == "deepseek"
-    assert settings.translation_model == "deepseek-v4-flash"
-    assert PROVIDER_PRESETS["deepseek"]["default_model"] == "deepseek-v4-flash"
+    assert settings.translation_model == "deepseek-flash"
+    assert PROVIDER_PRESETS["deepseek"]["default_model"] == "deepseek-flash"
     assert PROVIDER_PRESETS["bailian"]["env"] == "DASHSCOPE_API_KEY"
     assert PROVIDER_PRESETS["doubao"]["env"] == "ARK_API_KEY"
 
@@ -238,6 +239,45 @@ def test_missing_indextts_defaults_to_edge_tts(tmp_path: Path, monkeypatch) -> N
     assert settings.tts_backend == "edge_tts"
     assert settings.tts_model == "edge-tts"
     assert settings.tts_voice == "zh-CN-XiaoxiaoNeural"
+
+
+def _without_recommended_models(tmp_path: Path, monkeypatch) -> Path:
+    monkeypatch.setenv("ASMR_DUBBER_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setattr(
+        "asmr_dubber.user_settings.runtime_executable_candidates",
+        lambda *_args, **_kwargs: (),
+    )
+    monkeypatch.setattr(
+        "asmr_dubber.runtime_manager.asr_default_fallback",
+        lambda *_args: ("parakeet_nemo", "parakeet-test"),
+    )
+    return tmp_path / "config" / "settings.json"
+
+
+def test_stand_in_models_are_not_saved_as_the_users_choice(tmp_path: Path, monkeypatch) -> None:
+    path = _without_recommended_models(tmp_path, monkeypatch)
+
+    # The first setup always ends with a save like this one.
+    shown = settings_service.update({"onboarding_completed": True})
+
+    assert (shown["asr_backend"], shown["tts_backend"]) == ("parakeet_nemo", "edge_tts")
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert not {"asr_backend", "asr_model", "tts_backend", "tts_device"} & saved.keys()
+
+    # Once the recommended recognition model is there, it is the default again.
+    monkeypatch.setattr("asmr_dubber.runtime_manager.asr_default_fallback", lambda *_args: None)
+    assert load_user_settings().asr_backend == UserSettings().asr_backend
+
+
+def test_a_chosen_stand_in_stays(tmp_path: Path, monkeypatch) -> None:
+    path = _without_recommended_models(tmp_path, monkeypatch)
+
+    settings_service.update({"tts_backend": "edge_tts"})
+    settings_service.update({"ui_theme": "dark"})
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["tts_backend"] == "edge_tts"
+    assert "asr_backend" not in saved
 
 
 def test_ready_indextts_remains_default(tmp_path: Path, monkeypatch) -> None:

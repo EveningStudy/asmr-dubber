@@ -75,6 +75,41 @@ def require_supported_platform() -> None:
         raise EnvironmentError("本工具只支持 64 位 Windows/Linux。")
 
 
+def recycle(directory: Path) -> None:
+    """Move a folder to the Windows recycle bin; elsewhere delete it."""
+
+    if not current_platform().is_windows:
+        shutil.rmtree(directory)
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    class Operation(ctypes.Structure):
+        _fields_ = [
+            ("window", wintypes.HWND),
+            ("function", wintypes.UINT),
+            ("source", wintypes.LPCWSTR),
+            ("target", wintypes.LPCWSTR),
+            ("flags", wintypes.WORD),
+            ("aborted", wintypes.BOOL),
+            ("mappings", wintypes.LPVOID),
+            ("title", wintypes.LPCWSTR),
+        ]
+
+    delete, silent, no_confirmation, allow_undo, no_error_window = 3, 0x4, 0x10, 0x40, 0x400
+    # The list of paths ends with an empty one.
+    paths = ctypes.create_unicode_buffer(f"{directory}\0")
+    operation = Operation(
+        function=delete,
+        source=ctypes.cast(paths, wintypes.LPCWSTR),
+        flags=silent | no_confirmation | allow_undo | no_error_window,
+    )
+    assert sys.platform == "win32"
+    failed = ctypes.WinDLL("shell32").SHFileOperationW(ctypes.byref(operation))
+    if failed or operation.aborted or directory.exists():
+        raise EnvironmentError(f"文件夹没有删除，可能有文件正被其他程序使用：{directory}", hint="")
+
+
 def open_directory(path: str | os.PathLike[str]) -> Path:
     """Open an existing local directory in the platform file manager."""
 

@@ -18,6 +18,7 @@ FAST = {
     "translation_context_sentences": 8,
     "translation_memory_sentences": 20,
     "tts_quality_check": False,
+    "tts_asr_quality_check": False,
     "tts_index25_num_beams": 1,
     "replacement_voice_match_strength": 0.5,
     "replacement_bandwidth_extension": False,
@@ -29,6 +30,7 @@ BALANCED = {
     "translation_context_sentences": 16,
     "translation_memory_sentences": 30,
     "tts_quality_check": True,
+    "tts_asr_quality_check": True,
     "tts_index25_num_beams": 2,
     "replacement_voice_match_strength": 0.8,
     "replacement_bandwidth_extension": True,
@@ -42,7 +44,7 @@ QUALITY_KEYS = tuple(FAST)
 # cleaner recognition and voice references are a reason to keep it on.
 BILINGUAL = {
     "separation_mix_mode": "bilingual",
-    "chinese_dubbing_timing_mode": "fit_window",
+    "chinese_dubbing_timing_mode": "fit_then_shift",
     "autoflow_default_content": "dubbing",
 }
 REPLACEMENT = {
