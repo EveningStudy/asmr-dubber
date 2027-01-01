@@ -80,7 +80,7 @@
 #sentences td[data-empty]:empty::before { content: attr(data-empty); color: var(--t3); }
 #emptyRows { display: flex; justify-content: center; gap: 10px; }
 .notice-line { display: flex; align-items: center; gap: 10px; margin: 0 10px 6px; padding: 7px 7px 7px 14px; border-radius: 7px; background: rgba(200, 60, 50, .1); color: var(--bad); }
-.notice-line .grow { max-height: 60px; overflow: auto; overflow-wrap: anywhere; user-select: text; }
+.notice-line .grow { max-height: 110px; white-space: pre-line; overflow: auto; overflow-wrap: anywhere; user-select: text; }
 
 /* Side column */
 .side h3:first-child, .side .panel-head { margin-top: 8px; }
@@ -174,3 +174,16 @@ h3 + .modelrow { border-top: 0; }
   .transport { height: auto; flex-wrap: wrap; padding: 10px 14px; }
   #overview { flex: 1 0 100%; order: 5; }
 }
+
+#recovery { padding: 0; border: 0; border-radius: 12px; color: var(--t); background: var(--sheet); box-shadow: 0 18px 50px rgba(30, 10, 18, .28); }
+#recovery::backdrop { background: var(--veil); }
+#recovery .sheet { width: 440px; max-width: 100%; }
+#recovery .body { padding-top: 10px; }
+#recovery .body p { margin-bottom: 6px; line-height: 1.7; }
+#recovery summary { font-size: 12px; }
+#recovery .log { max-height: 220px; }
+#recovery details .link { margin-top: 10px; font-size: 12px; }
+#recovery footer { flex-wrap: wrap; }
+#recovery footer .link { margin-right: auto; }
+#recovery a.primary { color: white; text-decoration: none; }
+#projectError:has([data-recovered]) { background: var(--soft); color: var(--t2); }

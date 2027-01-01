@@ -1,5 +1,6 @@
 import { $, $$, state, api, esc, t, guard, dialog, field, isActive, projectTask, startTask, settingsLink } from './session.js';
 import { isSilent, textOf } from './project_review.js';
+import { recoveryButton } from './recovery.js';
 import { durationText, progressOf, remainingSeconds, stageOf } from './task_panel.js';
 
 const QUIET = ['preview_reference', 'preview_edge', 'diagnostic', 'health'];
@@ -82,7 +83,7 @@ function renderError(project) {
   box.hidden = !stopped;
   if (!stopped) return;
   const [reason, link] = errorParts(task);
-  const html =
+  const html = task.issues?.length ? recoveryButton(task) :
     task.status === 'interrupted'
       ? `<span class="grow">${t('{step}没有做完', { step: t(stageOf(task)) })}</span><button type="button" class="btn small" data-resume="${esc(task.id)}">${t('继续')}</button>`
       : `<span class="grow">${esc(reason)}</span>${link}<button type="button" class="btn small" data-project-log>${t('日志')}</button><button type="button" class="btn small" data-resume="${esc(task.id)}">${t('重试')}</button>`;

@@ -56,16 +56,16 @@ Under **Settings → Models** it shows **Repair**; click it. If that doesn't hel
 
 Most likely the path is too long. Move the program to a shorter path and turn on long paths in Windows. See [Installation and models](../../README.en.md#install).
 
-**DLL or VC++ errors, or exit code 0xC0000135**
+**DLL or VC++ errors, or exit code 3221225781 (0xC0000135)**
 
-Under **System** in **Settings → Logs**, choose the model that failed and click **Check**. The end of the result names the missing DLL, which file needs it, and what to do:
+Windows could not find a DLL required at startup. Follow the instructions in the error dialog. If you chose **Later**, select **How to fix** in the project or model list. To check manually, go to **Settings → Logs**, select **Parakeet / CrispASR** (or the affected model) under **Runtime** and click **Check**.
 
-- `VCRUNTIME140`, `MSVCP140`, `VCOMP140` and similar: click **Repair** next to **Microsoft VC++ runtime**, then restart the computer.
+- For `VCRUNTIME140`, `MSVCP140`, `VCOMP140` and similar files, click **Install runtime**. The app downloads the x64 installer from Microsoft and checks its signature. Choose **Install** or **Repair** in the installer and restart if prompted.
 - `MFPlat.DLL`, `MFReadWrite.dll` (used by Parakeet): these are part of Windows media features. N/KN editions and many stripped-down builds lack them, and the VC++ runtime can't replace them. Install the **Media Feature Pack** under Windows **Settings → Apps → Optional features → Add an optional feature**, restart and check again. If it can't be installed, use another recognition model.
-- `nvcuda.dll`: install or update the NVIDIA driver.
-- A file that belongs to the model: choose it and click **Repair** to install it again.
+- For `nvcuda.dll`, install or update the NVIDIA driver. Without an NVIDIA GPU, select Parakeet and click **Repair** next to **Runtime** to install the CPU build.
+- For missing bundled files, check your security software's quarantine, then click **Repair** next to **Runtime**. Parakeet reuses model files that pass verification.
 
-Don't download single DLLs from unknown websites.
+The app rechecks the runtime after repair. For manual installs, click **Check again**. Once the check passes, click **Retry recognition** or **Resume task**. If it still fails or the file is unknown, save a screenshot of the Windows error and click **Export diagnostics**. Review local paths before sharing. Avoid downloading individual DLLs from unknown sites.
 
 ## Recognition
 

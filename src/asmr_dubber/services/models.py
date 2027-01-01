@@ -31,6 +31,7 @@ from ..separation import (
     prepare_local_model,
 )
 from . import model_status, onboarding
+from .recovery import classify, technical_detail
 from .settings import current
 
 SEPARATION_MODELS = {
@@ -147,7 +148,10 @@ def catalog():
                 "disk_gb": spec.disk_gb,
                 "vram_gb": spec.recommended_vram_gb or spec.minimum_vram_gb,
                 "state": status.state,
-                "detail": status.detail,
+                "issues": classify(status.detail) if status.state == "blocked" else [],
+                "detail": technical_detail(status.detail)
+                if status.state == "blocked"
+                else status.detail,
                 "installation": (
                     model_status.indextts_installation_status(settings.tts_model_path)
                     if spec.id == "indextts2"

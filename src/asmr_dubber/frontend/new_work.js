@@ -6,7 +6,7 @@ import { openProjectDialog, transcriptDialog } from './project_dialogs.js';
 import { workDialog } from './batch.js';
 import { productChanges } from './presets.js';
 import { saveParameters } from './forms.js';
-import { modelState } from './models.js';
+import { modelState, modelWarning } from './models.js';
 import { inAppWindow, postFilesToWindow } from './desktop.js';
 
 const LANGUAGES = [['日语', 'ja'], ['英语', 'en'], ['中文', 'zh']];
@@ -27,8 +27,6 @@ function backendOptions(key, language) {
 function missingParts() {
   const lines = [];
   const recognition = $('#newRecognition').value;
-  if (chosen('newLines') === 'auto' && modelState(recognition) === 'missing')
-    lines.push(['识别模型还没有下载', 'models']);
   const { translation_provider: provider } = state.boot.settings;
   const translates = chosen('newStop') !== 'analyze' && $('#newLanguage').value !== $('#newTarget').value;
   if (translates && provider === 'local_llm' && modelState(state.boot.settings.translation_model) === 'missing')
@@ -41,7 +39,7 @@ function missingParts() {
     lines.push(['配音模型还没有下载', 'models']);
   else if (chosen('newProduct') !== 'subtitles' && state.boot.settings.tts_asr_quality_check && !['dub_check', 'faster_whisper'].some((id) => modelState(id) === 'ready') && modelState('dub_check'))
     lines.push(['配音检查模型还没有下载，读错的句子不会自动重配', 'models']);
-  return lines
+  return modelWarning(recognition) + lines
     .map(([text, tab]) => `<p class="stat warn">${t(text)} <button type="button" class="link" data-go="settings" data-set="${tab}">${t('去设置')}</button></p>`)
     .join('');
 }
@@ -167,6 +165,7 @@ function initializeDropping() {
 }
 
 export function initializeNewWork() {
+  window.addEventListener('models-refreshed', () => { if ($('#newRecognition')) syncDialog(); });
   $('#pickLocalMedia').onclick = guard(async () => {
     const picked = await api('files/media');
     if (!picked.native) $('#mediaFile').click();

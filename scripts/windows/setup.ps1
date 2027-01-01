@@ -98,44 +98,37 @@ function Write-ASMRDubberNativeRuntimeReport {
             )
         }
 
+        $MissingMedia = @("MFPlat.DLL", "MFReadWrite.dll" | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $SystemDirectory $_) -PathType Leaf)
+        })
+        if ($MissingMedia.Count -gt 0) {
+            Write-Warning (
+                "Parakeet / Windows Media Foundation: " + ($MissingMedia -join ", ") +
+                "。Windows N/KN 请安装媒体功能包（Media Feature Pack）后重启。"
+            )
+        }
         $CrispBin = Join-Path $DataRoot "runtimes\crispasr\bin"
         $CrispExecutable = Join-Path $CrispBin "crispasr.exe"
         if (Test-Path -LiteralPath $CrispExecutable -PathType Leaf) {
-            $RequiredCrispFiles = @(
-                "crispasr.dll",
-                "ggml.dll",
-                "ggml-base.dll",
-                "ggml-cpu.dll"
-            )
-            $MissingCrispFiles = @(
-                $RequiredCrispFiles | Where-Object {
-                    -not (Test-Path -LiteralPath (Join-Path $CrispBin $_) -PathType Leaf)
-                }
-            )
-            if ($MissingCrispFiles.Count -gt 0) {
-                Write-Warning (
-                    "现有 CrispASR 原生运行时不完整，缺少：" +
-                    ($MissingCrispFiles -join "、") + "。Setup 仍会继续。"
-                )
-            } else {
-                try {
-                    $CrispExitCode = Invoke-ASMRDubberProcess `
-                        -FilePath $CrispExecutable -ArgumentList @("--version") `
-                        -WorkingDirectory $Root
-                    if ($CrispExitCode -eq 0) {
-                        Write-SetupHost "现有 CrispASR 原生运行时可以启动。" -ForegroundColor Green
-                    } else {
-                        Write-Warning (
-                            "现有 CrispASR 原生运行时启动检查退出码：$CrispExitCode。" +
-                            "Setup 仍会继续。"
-                        )
-                    }
-                } catch {
+            # CPU builds can be a single executable. Only the actual program
+            # knows whether the DLLs of a shared build are needed.
+            try {
+                $CrispExitCode = Invoke-ASMRDubberProcess `
+                    -FilePath $CrispExecutable -ArgumentList @("--version") `
+                    -WorkingDirectory $Root
+                if ($CrispExitCode -eq 0) {
+                    Write-SetupHost "现有 CrispASR 原生运行时可以启动。" -ForegroundColor Green
+                } else {
                     Write-Warning (
-                        "现有 CrispASR 原生运行时启动检查失败：" +
-                        "$($_.Exception.Message)。Setup 仍会继续。"
+                        "现有 CrispASR 原生运行时启动检查退出码：$CrispExitCode。" +
+                        "请在「设置 → 日志」检查 Parakeet / CrispASR。Setup 仍会继续。"
                     )
                 }
+            } catch {
+                Write-Warning (
+                    "现有 CrispASR 原生运行时启动检查失败：" +
+                    "$($_.Exception.Message)。Setup 仍会继续。"
+                )
             }
         }
     } catch {

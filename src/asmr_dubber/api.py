@@ -1,7 +1,16 @@
 """Validated route bindings to application services."""
 
 from . import api_contract as contract
-from .services import files, models, onboarding, presets, settings, storage_report, updates
+from .services import (
+    files,
+    models,
+    onboarding,
+    presets,
+    recovery,
+    settings,
+    storage_report,
+    updates,
+)
 
 
 class API:
@@ -58,6 +67,7 @@ class API:
             "batch/preflight": (contract.PreflightRequest, application.batch.preflight),
             "batch/diagnostics": (contract.TaskID, application.diagnostics),
             "system/usage": (contract.Empty, storage_report.usage),
+            "system/optional-features": (contract.Empty, recovery.open_optional_features),
             "storage/get": (contract.Empty, application.storage),
             "storage/open": (contract.StorageOpenRequest, application.open_storage),
             "storage/scan": (contract.StorageRequest, application.scan_storage),

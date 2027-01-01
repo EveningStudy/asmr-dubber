@@ -44,10 +44,8 @@ _STATUS = {
 }
 
 
-def explain_runtime_error(message: str) -> str:
-    """Explain known evidence, retaining the original diagnostic and unknown codes."""
-    if "诊断（0x" in message:
-        return message
+def windows_status(message: str) -> int | None:
+    """Normalize signed, unsigned and hex Windows process exit codes."""
     codes = re.findall(r"\b0[xX][0-9a-fA-F]{8}\b", message)
     codes += re.findall(
         r"(?:退出码|return[_ ]?code|exit[_ ]?code)\s*[:=：]?\s*(-?\d+)",
@@ -57,12 +55,23 @@ def explain_runtime_error(message: str) -> str:
     if re.fullmatch(r"-?\d+", message.strip()):
         codes.append(message.strip())
     for token in codes:
+        if len(token) > 11:
+            continue
         code = int(token, 16 if token.lower().startswith("0x") else 10) & 0xFFFFFFFF
         if code in _STATUS:
-            return (
-                f"{message}\n诊断（0x{code:08X}）：{_STATUS[code]}"
-                "\n请到“设置 → 日志”检查运行环境。不会自动安装或重跑任务。"
-            )
+            return code
+    return None
+
+
+def explain_runtime_error(message: str) -> str:
+    """Explain known evidence, retaining the original diagnostic and unknown codes."""
+    if "诊断（0x" in message:
+        return message
+    if code := windows_status(message):
+        return (
+            f"{message}\n诊断（0x{code:08X}）：{_STATUS[code]}"
+            "\n请到“设置 → 日志”检查运行环境。不会自动安装或重跑任务。"
+        )
     if any(
         word in message.lower()
         for word in ("dll load failed", "winerror 126", "winerror 127", "no module named")
@@ -156,7 +165,10 @@ def _dependency_report(backend: str, probe_result: str) -> list[str]:
         binary = portable_home() / "runtimes/crispasr/bin/crispasr.exe"
         if not binary.is_file():
             return []
-        return describe_missing(missing_dlls([binary], [binary.parent]))
+        missing = missing_dlls([binary], [binary.parent])
+        if not missing and "0xC0000135" in probe_result:
+            return ["Windows 未能加载所需的 DLL，暂时无法确定文件名。请保留系统弹窗和日志。"]
+        return describe_missing(missing)
     if not probe_result.startswith("未通过"):
         return []
     # Python packages name the DLL they failed to load (e.g. torch\lib\c10.dll).
@@ -172,6 +184,14 @@ def check_runtime_health(backend: str) -> str:
         raise ValueError("请选择支持的本地后端。")
     with exclusive_file_lock(portable_home() / ".runtime-install.lock", timeout_seconds=1):
         lines = [f"检测后端：{BACKENDS[backend]}", "仅检测启动和依赖导入，不下载模型，不生成配音。"]
+        if os.name == "nt" and backend == "parakeet_nemo":
+            # Avoid a Windows loader dialog when imports already show the cause.
+            from .dll_dependencies import describe_missing, missing_dlls
+
+            binary = portable_home() / "runtimes/crispasr/bin/crispasr.exe"
+            missing = missing_dlls([binary], [binary.parent])
+            if missing:
+                return "\n".join([*lines, *describe_missing(missing), "修复后请再次点击“检查”。"])
         if os.name == "nt":
             system = Path(os.environ.get("SYSTEMROOT", "C:/Windows")) / "System32"
             for name in (

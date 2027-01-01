@@ -1,7 +1,7 @@
 import { $, state, api, esc, t, isActive, options, field, dialog, startTask, guard, notice, localize } from './session.js';
 import { saveParameters } from './forms.js';
 import { renderKeys, keyLink } from './settings.js';
-import { modelAction } from './models.js';
+import { modelAction, problemText } from './models.js';
 
 let recommendation = null, catalog = null, signature = '', testTaskId = '', testError = '';
 
@@ -31,6 +31,7 @@ async function finish() {
 
 function modelLine(label, id, note) {
   const entry = item(id);
+  if (entry?.state === 'blocked') note = problemText(entry);
   const name = entry ? `${esc(t(entry.name))} <span class="faint">${entry.disk_gb ? `${entry.disk_gb} GB` : ''}</span>` : 'Edge TTS';
   return `<div class="modelrow"><span class="fl">${t(label)}</span><span>${name}${note ? `<div class="d">${esc(t(note))}</div>` : ''}</span><div class="act">${entry ? modelAction(entry) : `<span class="muted">${t('已内置')}</span>`}</div></div>`;
 }
@@ -82,7 +83,7 @@ export function renderWizard() {
 // Called on every task poll: refresh model state once a download changes, update progress.
 export async function wizardTick() {
   if (!isOpen()) return;
-  const next = JSON.stringify(state.tasks.filter((task) => task.kind === 'download').map((task) => [task.id, task.status]));
+  const next = JSON.stringify(state.tasks.filter((task) => ['download', 'repair', 'health'].includes(task.kind)).map((task) => [task.id, task.status]));
   if (next !== signature) {
     signature = next;
     await load();

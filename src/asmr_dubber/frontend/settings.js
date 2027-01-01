@@ -98,7 +98,8 @@ async function cleanDialog(root, category) {
 export function renderDiagnosticTasks() {
   const box = $('#diagnosticTasks');
   if (!box) return;
-  const tasks = state.tasks.filter((task) => ['health', 'repair'].includes(task.kind)).slice(-1);
+  const selected = $('#healthBackend')?.value;
+  const tasks = state.tasks.filter((task) => ['health', 'repair'].includes(task.kind) && task.request.backend === selected).slice(-1);
   box.innerHTML = tasks
     .map((task) => (task.result?.message ? `<pre class="log">${esc(t(task.result.message))}</pre>` : taskHTML(task)))
     .join('');
@@ -107,13 +108,14 @@ export function renderDiagnosticTasks() {
 export async function refreshLogs() {
   const result = await api('logs/get');
   const backends = Object.entries(state.boot.health_backends).map(([id, label]) => [label, id]);
-  const chosen = $('#healthBackend')?.value || backends[0]?.[1];
+  const chosen = $('#healthBackend')?.value || state.tasks.findLast((task) => ['health', 'repair'].includes(task.kind))?.request.backend || backends[0]?.[1];
   $('#logsView').innerHTML =
     `<div class="item"><span class="grow">${t('运行环境')}</span><select id="healthBackend" aria-label="${t('模型')}">${options(backends, chosen)}</select><button class="btn" id="checkHealth">${t('检查')}</button><button class="btn" data-repair="backend">${t('修复')}</button></div>` +
     `<div class="item"><div class="grow">${t('微软 VC++ 运行库')}<div class="d">${t('从微软官网下载，可能会请求管理员权限')}</div></div><button class="btn" data-repair="vc">${t('修复')}</button></div>` +
     `<div class="item"><div class="grow">${t('日志')}<div class="d">${t('不含 Key，但有本机路径')}</div></div><a class="btn" download="ASMR-Dubber.log.txt" href="${esc(result.url)}">${t('导出')}</a></div>` +
     `<div id="diagnosticTasks"></div><h3>${t('最近日志')}</h3><pre class="log">${esc(result.text)}</pre>`;
   renderDiagnosticTasks();
+  $('#healthBackend').onchange = renderDiagnosticTasks;
   $('#checkHealth').onclick = guard(() => startTask('health', { backend: $('#healthBackend').value }, false));
 }
 

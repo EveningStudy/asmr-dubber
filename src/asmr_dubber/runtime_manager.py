@@ -24,6 +24,7 @@ from .constants import (
 from .constants import (
     PROJECT_ROOT as PROJECT_ROOT,
 )
+from .dll_dependencies import parakeet_problem
 from .environment import cached_model_path as cached_model_path
 from .environment import has_cuda_torch as has_cuda_torch
 from .errors import (
@@ -235,6 +236,8 @@ def backend_status(
         missing = [path.name for path in required if not path.is_file()]
         if missing:
             return BackendStatus("broken", "模型不完整", "缺少 " + "、".join(missing))
+        if problem := parakeet_problem(executable):
+            return BackendStatus("blocked", "缺少 DLL", problem)
         return BackendStatus("ready", "可用", str(executable))
     if backend.id in {"indextts2_5", "indextts2"}:
         is_25 = backend.id == "indextts2_5"
@@ -357,6 +360,8 @@ def backend_model_status(
         filename = _PARAKEET_MODEL_FILES.get(model_id)
         if not executable.is_file():
             return BackendStatus("missing", "运行库未安装")
+        if problem := parakeet_problem(executable):
+            return BackendStatus("blocked", "缺少 DLL", problem)
         if filename is None:
             return BackendStatus("unknown", "自定义模型，未验证")
         path = portable_home() / "models" / "parakeet" / filename

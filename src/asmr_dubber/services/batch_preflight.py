@@ -262,6 +262,9 @@ def check_models(plans: list[Any], user: Any, policy: dict[str, Any] | None = No
             checks.append(_check("models", FAIL, title, MODELS_UNKNOWN, backend=backend_id))
             continue
         status = runtime_manager.backend_status(spec, settings=user)
+        if status.state == "blocked":
+            checks.append(Check("models", FAIL, title, status.detail))
+            continue
         detail = f"（{status.detail}）" if status.detail else ""
         values = {"backend": spec.label, "state": status.label, "detail": detail}
         state_map = {"missing": FAIL, "broken": FAIL, "incompatible": FAIL, "partial": WARN}

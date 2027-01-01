@@ -654,10 +654,10 @@ def test_force_reinstalls_ready_parakeet(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr("asmr_dubber.runtime_manager._install_parakeet_runtime", fake_install)
     monkeypatch.setattr(
         "asmr_dubber.runtime_manager.import_backend_model_packs",
-        lambda *_args, **_kwargs: 0,
+        lambda *_args, **_kwargs: pytest.fail("let the script reuse the verified models"),
     )
 
     result = install_backend("parakeet_nemo", force=True)
 
-    assert calls
+    assert calls[0]["force"] is True
     assert "安装完成" in result

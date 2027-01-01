@@ -9,6 +9,10 @@ from asmr_dubber import runtime_health as health
 
 @pytest.mark.parametrize("code", ["3221225781", "-1073741515", "0xC0000135"])
 def test_missing_dll_explained_without_guessing(code):
+    from asmr_dubber.errors import classify_error
+
+    error, hint = classify_error(RuntimeError(f"退出码 {code}"))
+    assert error == "DLL_LOAD_FAILED" and "设置 → 日志" in hint
     result = health.explain_runtime_error(f"退出码 {code}")
     assert "找不到所需 DLL" in result
     assert "不能确定具体 DLL" in result

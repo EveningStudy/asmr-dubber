@@ -202,6 +202,7 @@ class Handler(BaseHTTPRequestHandler):
                     "batch/open",
                     "projects/open",
                     "storage/open",
+                    "system/optional-features",
                 }
                 and self.server.auth
             ):

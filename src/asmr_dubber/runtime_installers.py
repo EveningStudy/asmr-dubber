@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from .constants import PROJECT_ROOT
-from .errors import AsmrDubberError, EnvironmentError, InstallPausedError
+from .dll_dependencies import parakeet_problem
+from .errors import AsmrDubberError, EnvironmentError, InstallPausedError, MissingDllError
 from .model_registry import ASR_BACKENDS, TTS_BACKENDS
 from .runtime_specs import _WINDOWS_SCRIPT_BACKENDS, InstallLogCallback
 
@@ -135,6 +136,7 @@ def _install_parakeet_runtime(
     *,
     timeout_seconds: float,
     env: dict[str, str],
+    force: bool = False,
     log_callback: InstallLogCallback | None = None,
     cancel_event: threading.Event | None = None,
 ) -> subprocess.CompletedProcess[str]:
@@ -157,6 +159,8 @@ def _install_parakeet_runtime(
             "-Variant",
             "Auto",
         ]
+        if force:
+            command.append("-Force")
     else:
         executable = Path(shutil.which("bash") or "")
         script = PROJECT_ROOT / "scripts" / "linux" / "install-parakeet.sh"
@@ -240,6 +244,13 @@ def _install_backend_unlocked(
     except (OSError, ValueError, AsmrDubberError):
         pypi_index = ""
         huggingface_endpoint = ""
+    crisp = (
+        runtime_manager.portable_home() / "runtimes/crispasr/bin/crispasr.exe"
+        if backend_id == "parakeet_nemo" and runtime_manager.current_platform().is_windows
+        else None
+    )
+    if crisp and (problem := parakeet_problem(crisp, system_only=True)):
+        raise MissingDllError(problem)
     if not force:
         status = runtime_manager.backend_status(spec, settings=saved_settings)
         if status.state == "ready":
@@ -255,7 +266,9 @@ def _install_backend_unlocked(
         runtime_manager.current_platform().is_windows and backend_id in _WINDOWS_SCRIPT_BACKENDS
     )
     imported_packs = 0
-    if not defer_model_pack:
+    # The repair script verifies and reuses both GGUF files. Reimporting the
+    # multi-GB model pack here would also overwrite the runtime being repaired.
+    if not defer_model_pack and not (force and crisp):
         imported_packs = runtime_manager.import_backend_model_packs(
             backend_id,
             log_callback=log_callback,
@@ -263,6 +276,8 @@ def _install_backend_unlocked(
         )
     if cancel_event is not None and cancel_event.is_set():
         raise InstallPausedError("下载已暂停；再次点击安装/修复可继续。")
+    if crisp and imported_packs and (problem := parakeet_problem(crisp, system_only=True)):
+        raise MissingDllError(problem)
     if not force and imported_packs:
         status = runtime_manager.backend_status(spec, settings=saved_settings)
         if status.state == "ready":
@@ -301,6 +316,7 @@ def _install_backend_unlocked(
             completed = runtime_manager._install_parakeet_runtime(
                 timeout_seconds=timeout_seconds,
                 env=env,
+                force=force,
                 log_callback=log_callback,
                 cancel_event=cancel_event,
             )
@@ -359,7 +375,11 @@ def _install_backend_unlocked(
         raise EnvironmentError(f"安装 {spec.label} 超时。") from exc
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout)[-4000:]
+        if crisp and "CrispASR 安装后自检失败" in detail and (problem := parakeet_problem(crisp)):
+            raise MissingDllError(problem + "\n" + detail)
         raise EnvironmentError(f"安装 {spec.label} 失败：\n{detail}")
+    if crisp and (problem := parakeet_problem(crisp)):
+        raise MissingDllError(problem)
     if defer_model_pack:
         if cancel_event is not None and cancel_event.is_set():
             raise InstallPausedError("下载已暂停；再次点击安装/修复可继续。")

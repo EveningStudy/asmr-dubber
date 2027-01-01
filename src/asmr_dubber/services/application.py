@@ -19,7 +19,7 @@ from ..models import load_project
 from ..pipeline import default_projects_dir
 from ..platforms import portable_home
 from ..user_settings import resolve_api_key, saved_service_key
-from . import models, onboarding, parameters, presets, settings, updates
+from . import models, onboarding, parameters, presets, recovery, settings, updates
 from .batch import Batch
 from .media import MediaStore
 from .project_audio import preview_edge_tts_voice
@@ -75,6 +75,8 @@ class Application:
             self._require_batch_queue(request)
         if request.get("project"):
             project, directory = load_project(request["project"])
+            if kind in {"analyze", "auto"}:
+                recovery.bind_recognition(request, project.settings)
             if request.get("revision") != project.revision:
                 raise ValueError("项目已在别处改动，请先重新载入项目再开始任务。")
             resource = str((directory / "project.json").resolve())
@@ -184,17 +186,17 @@ class Application:
         if kind == "preview_edge":
             return {"url": self.media.register(preview_edge_tts_voice(request["voice"]))}
         if kind == "health":
-            return {"message": runtime_health.check_runtime_health(request["backend"])}
+            return recovery.report_result(runtime_health.check_runtime_health(request["backend"]))
         if kind == "repair":
             env_name = "ASMR_DUBBER_ALLOW_EXTERNAL_DOWNLOADS"
             previous = os.environ.get(env_name)
             os.environ[env_name] = "1" if settings.current().download_source == "original" else "0"
             try:
-                return {
-                    "message": runtime_health.repair_runtime_health(
+                return recovery.report_result(
+                    runtime_health.repair_runtime_health(
                         request["backend"], request["action"], True
                     )
-                }
+                )
             finally:
                 if previous is None:
                     os.environ.pop(env_name, None)

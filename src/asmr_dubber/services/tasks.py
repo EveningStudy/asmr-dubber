@@ -14,6 +14,7 @@ from ..platforms import portable_home
 from ..power import keep_awake
 from ..storage import atomic_write_text
 from ..task_control import CancellationToken, cancellation_scope, check_cancelled
+from .recovery import bind_recognition, failure_issues, technical_detail
 
 ACTIVE = {"queued", "running", "cancelling"}
 HISTORY = 50
@@ -263,7 +264,14 @@ class Tasks:
                 )
         finally:
             with self.lock:
-                self.items[identifier]["updated_at"] = time.time()
+                task = self.items[identifier]
+                if task["status"] == "failed":
+                    task["issues"] = failure_issues(
+                        task, task["error"] or "", task["error_code"] or ""
+                    )
+                    if task["issues"] and task["error"]:
+                        task["error"] = technical_detail(task["error"])
+                task["updated_at"] = time.time()
                 self.tokens.pop(identifier, None)
                 self._save()
 
@@ -287,6 +295,8 @@ class Tasks:
 
             project, _ = load_project(request["project"])
             request["revision"] = project.revision
+            if request["kind"] in {"analyze", "auto"}:
+                bind_recognition(request, project.settings)
         return self.start(request, task["resource"], identifier)
 
     def close(self):

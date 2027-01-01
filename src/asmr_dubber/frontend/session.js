@@ -105,9 +105,11 @@ export function t(source, values = {}) {
   return text;
 }
 // A button to the settings page that a message sends people to, if it names one.
-const SETTINGS_PAGES = [['设置 → 模型', 'models'], ['设置 → 在线服务', 'keys']];
+const SETTINGS_PAGES = [['设置 → 日志', 'logs'], ['设置 → 模型', 'models'], ['设置 → 在线服务', 'keys']];
 export function settingsLink(message) {
   const page = SETTINGS_PAGES.find(([name]) => message?.includes(name));
+  if (page?.[1] === 'logs' && message.includes('Parakeet / CrispASR'))
+    return `<button type="button" class="btn small" data-go="settings" data-set="logs" data-check="parakeet_nemo">${t('检查运行环境')}</button>`;
   return page ? `<button type="button" class="btn small" data-go="settings" data-set="${page[1]}">${t('去设置')}</button>` : '';
 }
 export function localize(root = document) {
@@ -305,6 +307,7 @@ export function taskHTML(task, name = '') {
   const failed = task.status === 'failed';
   const ratio = task.total > 0 ? Math.min(100, (task.current / task.total) * 100) : 0;
   const hint = failed && task.error_hint ? `<div class="faint">${esc(t(task.error_hint))}</div>` : '';
+  const check = failed && task.error_code?.startsWith('DLL_') ? settingsLink(`${task.error}${task.error_hint}`) : '';
   const button = active
     ? `<button class="btn small" data-cancel="${esc(task.id)}">${t(task.kind === 'download' ? '暂停' : '停止')}</button>`
     : ['cancelled', 'failed', 'interrupted'].includes(task.status)
@@ -313,7 +316,7 @@ export function taskHTML(task, name = '') {
   const log = `task-log-${esc(task.id)}`;
   return `<div class="task"><div class="task-line"><span class="grow"><b>${esc([name, t(task.kind)].filter(Boolean).join(state.language === 'en' ? ', ' : '，'))}</b> <span class="${failed ? 'bad' : 'muted'}">${esc(t(task.status))}</span></span>${button}</div>${
     active ? `<div class="meter"><i style="width:${ratio}%"></i></div>` : ''
-  }<div class="${failed ? 'bad' : 'muted'} task-text">${esc(t(task.error || task.message))}</div>${hint}<details class="more" id="${log}"${
+  }<div class="${failed ? 'bad' : 'muted'} task-text">${esc(t(task.error || task.message))}</div>${hint}${check}<details class="more" id="${log}"${
     document.getElementById(log)?.open ? ' open' : ''
   }><summary>${t('日志')}</summary><pre class="log">${esc(task.logs.join('\n'))}</pre></details></div>`;
 }

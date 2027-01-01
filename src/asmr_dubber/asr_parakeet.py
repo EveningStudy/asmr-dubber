@@ -12,7 +12,8 @@ from pathlib import Path
 
 import soundfile as sf
 
-from .errors import AsmrDubberError
+from .dll_dependencies import parakeet_problem
+from .errors import AsmrDubberError, MissingDllError
 from .filtering import has_speakable_text
 from .languages import SpeechSourceLanguage
 from .models import ProjectSettings, Sentence
@@ -27,6 +28,13 @@ def _crispasr_executable() -> Path:
 
     name = "crispasr.exe" if asr.current_platform().is_windows else "crispasr"
     return asr.portable_home() / "runtimes" / "crispasr" / "bin" / name
+
+
+def check_parakeet_dependencies() -> None:
+    from . import asr
+
+    if problem := parakeet_problem(asr._crispasr_executable()):
+        raise MissingDllError(problem)
 
 
 def _parakeet_model_path(model_id: str) -> Path:
@@ -85,6 +93,7 @@ def _transcribe_parakeet(
         raise AsmrDubberError(
             "Parakeet/CrispASR 未安装完整；请在“设置 → 模型”里选择 Parakeet 后点击安装。"
         )
+    check_parakeet_dependencies()
     portable_root = asr.portable_home().resolve()
     run_directory = portable_root / "temp" / "asr" / f"parakeet-{uuid.uuid4().hex}"
     run_directory.mkdir(parents=True, exist_ok=False)
@@ -376,6 +385,10 @@ def _transcribe_parakeet(
 
             if failed is not None:
                 return_code, detail = failed
+                if return_code & 0xFFFFFFFF == 0xC0000135:
+                    problem = parakeet_problem(executable, exit_code=return_code)
+                    if problem:
+                        raise MissingDllError(f"{problem}\n{detail[:4000]}".strip())
                 minimum_chunk_seconds = 15.0
                 if is_memory_failure(return_code, detail) and chunk_seconds > minimum_chunk_seconds:
                     next_chunk_seconds = max(minimum_chunk_seconds, chunk_seconds / 2)

@@ -205,6 +205,10 @@ def _analyze_project_impl(
         if progress:
             progress(f"已存在 {len(project.sentences)} 句识别缓存", 1, 1)
         return
+    if project.settings.asr_backend == "parakeet_nemo":
+        from .asr_parakeet import check_parakeet_dependencies
+
+        check_parakeet_dependencies()
     source = verify_source(project_dir, project.source)
     vocals: Path | None = None
     if project.settings.separation_enabled:

@@ -1,5 +1,6 @@
-import { $, $$, state, api, esc, t, size, isActive, dialog, startTask, taskHTML, guard } from './session.js';
+import { $, $$, state, api, esc, t, size, isActive, dialog, startTask, taskHTML, guard, settingsLink } from './session.js';
 import { renderTaskPanel } from './task_panel.js';
+import { issueTitle, showModelFailure } from './recovery.js';
 
 const MISSING = ['missing', 'broken', 'partial'];
 let catalog = null, shown = '';
@@ -7,9 +8,16 @@ let catalog = null, shown = '';
 export async function refreshModels() {
   catalog = await api('models/list');
   renderModels();
+  window.dispatchEvent(new Event('models-refreshed'));
 }
 
 const find = (id) => catalog?.items.find((item) => item.id === id);
+export const problemText = (entry) => entry.issues?.length ? issueTitle(entry.issues) : entry.detail;
+export function modelWarning(id) {
+  const entry = find(id);
+  if (entry && modelState(id) === 'missing') return `<p class="stat warn">${t('识别模型还没有下载')} ${modelAction(entry)}</p>`;
+  return entry?.state === 'blocked' ? `<p class="stat warn">${esc(t(problemText(entry)))} ${modelAction(entry)}</p>` : '';
+}
 // "missing" for a model that has to be downloaded first, otherwise whatever is known.
 export const modelState = (id) => (MISSING.includes(find(id)?.state) ? 'missing' : find(id)?.state || '');
 
@@ -29,16 +37,20 @@ export function modelAction(entry) {
     return `<span class="grow"><span class="num">${Math.round(ratio)}%</span><div class="meter"><i style="width:${ratio}%"></i></div></span><button class="btn small" data-cancel="${esc(task.id)}">${t('暂停')}</button>`;
   }
   if (entry.state === 'ready') return `<span class="muted">${t('已安装')}</span>`;
+  if (entry.state === 'blocked') return entry.issues?.length
+    ? `<button type="button" class="btn small" data-recover-model="${id}">${t('查看解决办法')}</button>`
+    : settingsLink(entry.detail);
   const stopped = task && ['failed', 'cancelled', 'interrupted'].includes(task.status);
   const busy = state.tasks.some((other) => isActive(other) && other.kind !== 'diagnostic');
-  return `<button class="btn" data-download-model="${id}"${busy ? ' disabled' : ''}>${t(stopped ? '继续下载' : entry.state === 'broken' ? '修复' : '下载')}</button>`;
+  return `<button type="button" class="btn" data-download-model="${id}"${busy ? ' disabled' : ''}>${t(stopped ? '继续下载' : entry.state === 'broken' ? '修复' : '下载')}</button>`;
 }
 
 function rowHTML(entry) {
   const task = downloadOf(entry.id);
-  const failed = task?.status === 'failed' ? `<div class="bad">${esc(t(task.error || ''))}</div>` : '';
+  const problem = entry.state === 'blocked' ? problemText(entry) : (task?.status === 'failed' && entry.state !== 'ready' ? task.error : '');
+  const failed = problem ? `<div class="bad">${esc(t(problem))}</div>` : '';
   const needs = entry.vram_gb ? `${t('显存')} ${entry.vram_gb} GB` : '';
-  const remove = entry.state === 'ready' ? `<button class="btn quiet small" data-remove-model="${esc(entry.id)}">${t('删除')}</button>` : '';
+  const remove = ['ready', 'blocked'].includes(entry.state) ? `<button class="btn quiet small" data-remove-model="${esc(entry.id)}">${t('删除')}</button>` : '';
   return `<div class="modelrow"><div><div>${esc(t(entry.name).replace(/[（ (]*(推荐|recommended)[）)]$/, ''))}${entry.recommended ? `<span class="tag">${t('推荐')}</span>` : ''}</div><div class="d">${esc(t(entry.description))}${needs ? ` <span class="faint">${needs}</span>` : ''}</div>${failed}</div><span class="size num muted">${entry.disk_gb ? `${entry.disk_gb} GB` : ''}</span><div class="act">${remove}${modelAction(entry)}</div></div>`;
 }
 
@@ -105,6 +117,12 @@ export function initializeModels() {
     'click',
     guard(async (event) => {
       const wanted = event.target.closest('[data-download-model]');
+      const repair = event.target.closest('[data-recover-model]');
+      if (repair) {
+        const entry = find(repair.dataset.recoverModel);
+        if (entry?.issues?.length) showModelFailure(entry);
+        return;
+      }
       if (wanted) {
         $$('[data-download-model]').forEach((button) => (button.disabled = true));
         await download(wanted.dataset.downloadModel);

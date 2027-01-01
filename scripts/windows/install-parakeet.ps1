@@ -55,7 +55,7 @@ if (-not $Force -and $ParakeetModelsReady -and (Test-Path $InstalledExecutable))
 }
 
 if ($env:ASMR_DUBBER_MODEL_PACKS_PREPARED -ne "1") {
-    if (-not $Force -and $ParakeetModelsReady) {
+    if ($ParakeetModelsReady) {
         Write-Host "Parakeet 本地模型已完整且校验通过，跳过模型包下载。" `
             -ForegroundColor Green
     } else {
@@ -76,7 +76,8 @@ if ($env:ASMR_DUBBER_MODEL_PACKS_PREPARED -ne "1") {
 
 if ($Variant -eq "Auto") {
     $NvidiaSmi = Join-Path $env:SystemRoot "System32\nvidia-smi.exe"
-    $Variant = if (Test-Path $NvidiaSmi) { "CUDA" } else { "CPU" }
+    $CudaDriver = Join-Path $env:SystemRoot "System32\nvcuda.dll"
+    $Variant = if ((Test-Path $NvidiaSmi) -and (Test-Path $CudaDriver)) { "CUDA" } else { "CPU" }
 }
 
 if (
@@ -226,5 +227,7 @@ Get-ParakeetModel -MirrorName "parakeet_06b_model_files" `
 
 $SelfTest = Invoke-ASMRDubberProcess -FilePath (Join-Path $RuntimeBin "crispasr.exe") `
     -ArgumentList @("--version") -WorkingDirectory $Root
-if ($SelfTest -ne 0) { throw "CrispASR 安装后自检失败。" }
+if ($SelfTest -ne 0) {
+    throw "CrispASR 安装后自检失败（退出码 $SelfTest）。请在「设置 → 日志」选择 Parakeet / CrispASR，点击「检查」。"
+}
 Write-Host "Parakeet 已就绪。运行时、模型和缓存都位于 .asmr-dubber。" -ForegroundColor Green

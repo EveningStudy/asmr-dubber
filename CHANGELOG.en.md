@@ -4,6 +4,13 @@ English | [中文](CHANGELOG.md)
 
 All notable changes to ASMR Dubber are documented in this file.
 
+## [3.1.1] - 2027-01-01
+
+- On Windows, Parakeet checks CrispASR dependencies during installation, in the model list and before recognition. Fixed a false warning for the single-file CPU build.
+- Recognition errors now offer relevant actions to install the Microsoft VC++ runtime, open Windows optional features, get GPU drivers or repair bundled files. The app checks the runtime after repair and lets you retry. Technical details include available filenames and exit codes.
+- Parakeet repairs reuse verified model files. Automatic CUDA selection now checks for the NVIDIA driver library.
+- Added guidance for missing models, low system or GPU memory, silent audio and recognition timeouts. You can export diagnostics for unidentified errors.
+
 ## [3.1.0] - 2026-12-24
 
 ### New Interface

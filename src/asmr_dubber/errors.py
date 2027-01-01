@@ -28,6 +28,13 @@ class EnvironmentError(AsmrDubberError):
     default_hint = "请在“设置 → 模型”里检查运行环境、显卡驱动与模型安装状态。"
 
 
+class MissingDllError(EnvironmentError):
+    """The message already names the dependency and explains how to recover."""
+
+    default_code = "DLL_MISSING"
+    default_hint = ""
+
+
 class InstallPausedError(EnvironmentError):
     """A resumable dependency or model download was paused by the user."""
 
@@ -88,6 +95,18 @@ def classify_error(exc: BaseException) -> tuple[str, str]:
         return exc.code, exc.hint
     if isinstance(exc, ProjectConflictError):
         return exc.code, exc.hint
+    if isinstance(exc, MissingDllError):
+        return exc.code, exc.hint
+    if re.search(
+        r"(?:退出码|return[_ ]?code|exit[_ ]?code)\s*[:=：]?\s*(?:3221225781|-1073741515)\b"
+        r"|\b0xc0000135\b|\bwinerror 126\b|dll load failed",
+        lowered,
+    ):
+        return (
+            "DLL_LOAD_FAILED",
+            "Windows 未能加载 DLL。请到“设置 → 日志”的“运行环境”选择出错的模型，"
+            "点击“检查”，按结果修复。请勿单独下载 DLL。",
+        )
     if "尚未保存 api key" in lowered or (
         "api key" in lowered and ("missing" in lowered or "未配置" in text)
     ):

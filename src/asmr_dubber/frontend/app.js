@@ -1,5 +1,6 @@
 import { $, $$, state, api, t, localize, notice, guard, dialog, isActive, flushSaves, stopAllAudio, projectTask, OfflineError } from './session.js';
 import { initializeMenus } from './menu.js';
+import { recoveryFinished, showFailure } from './recovery.js';
 import { initializeForms, renderForms } from './forms.js';
 import { initializePresets } from './presets.js';
 import { initializeProjects, openProject, projectTasksChanged, renderProject } from './projects.js';
@@ -107,8 +108,12 @@ async function finishTask(task) {
     state.boot = await api('bootstrap');
     window.dispatchEvent(new Event('settings-changed'));
   }
-  if (['health', 'repair'].includes(task.kind) && state.page === 'settings') await refreshLogs();
+  if (['health', 'repair'].includes(task.kind)) {
+    if (state.page === 'settings') await refreshLogs();
+    if (task.kind === 'repair' || task.request.backend === 'parakeet_nemo') await refreshModels();
+  }
   // The open work, the works list and the model list show their own failures in place.
+  if (await recoveryFinished(task)) return;
   const shownInPlace = isOpenWork(task) || ['batch', 'download'].includes(task.kind);
   if (failed && !shownInPlace) notice(formatTaskErrorNotice(task), true, { sticky: true });
 }
@@ -186,8 +191,22 @@ document.addEventListener(
   'click',
   guard(async (event) => {
     const { target } = event;
+    const failed = target.closest('[data-recover]');
+    if (failed) {
+      const task = state.tasks.find((item) => item.id === failed.dataset.recover);
+      if (task?.issues?.length) showFailure(task);
+      return;
+    }
     const go = target.closest('[data-go]');
-    if (go) { await navigate(go.dataset.go, go.dataset.set); return; }
+    if (go) {
+      if (go.dataset.check) $('#wizard').classList.remove('on');
+      await navigate(go.dataset.go, go.dataset.set);
+      if (go.dataset.check && state.page === 'settings') {
+        $('#healthBackend').value = go.dataset.check;
+        $('#checkHealth').click();
+      }
+      return;
+    }
     const tab = target.closest('#setNav [data-set]');
     if (tab) { await setSettingsTab(tab.dataset.set); return; }
     const step = target.closest('[data-step]');

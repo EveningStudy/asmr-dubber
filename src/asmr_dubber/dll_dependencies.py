@@ -38,31 +38,43 @@ MEDIA_FOUNDATION = frozenset(
 )
 NVIDIA_DRIVER = frozenset({"nvcuda.dll", "nvml.dll", "nvapi64.dll"})
 
-ADVICE_VC = "微软 VC++ 2015–2022 x64 运行库：点“修复微软 VC++ 运行库”，装完重启电脑再检查。"
+ADVICE_VC = "请点“微软 VC++ 运行库”旁的“修复”，安装后重启电脑再检查。"
 ADVICE_MEDIA = (
-    "Windows 媒体功能（Media Foundation）：N/KN 版或精简版 Windows 没有它，VC++ 运行库修复不了。"
-    "到 Windows“设置 → 应用 → 可选功能 → 添加可选功能”安装“媒体功能包”（Media Feature Pack），"
-    "重启后再检查；精简版系统可能装不上，只能换用完整版 Windows 或改用其它识别模型。"
+    "缺少 Windows 媒体功能。N/KN 版请在 Windows“可选功能”中安装“媒体功能包”后重启。"
+    "精简版若无法安装，请换用其他识别模型。修复 VC++ 无法补齐媒体组件。"
 )
-ADVICE_NVIDIA = "NVIDIA 显卡驱动：从 NVIDIA 官网安装或更新驱动；没有 NVIDIA 显卡就改用其它后端。"
-ADVICE_CUDA = "后端自带的 CUDA 库不完整：在下方选中这个后端点“修复”，重新安装。"
+ADVICE_NVIDIA = (
+    "请从 NVIDIA 官网安装或更新显卡驱动。没有 NVIDIA 显卡时，"
+    "可在 Parakeet 的“运行环境”旁点“修复”安装 CPU 版。"
+)
+ADVICE_CUDA = "自带的 CUDA 库不完整，请点“运行环境”旁的“修复”。"
 ADVICE_OTHER = (
-    "如果是后端自带的文件，选中这个后端点“修复”重新安装；"
-    "否则把这个文件名和日志发给开发者。不要从陌生网站下载 DLL。"
+    "请检查安全软件的隔离记录。若缺少程序自带的文件，点“运行环境”旁的“修复”。"
+    "仍有问题请提供文件名和日志，勿从陌生网站下载 DLL。"
 )
+PARAKEET_CHECK = "请在“设置 → 日志”的“运行环境”中选择 Parakeet / CrispASR，点击“检查”。"
+
+
+def dll_kind(dll: str) -> str:
+    name = dll.lower()
+    if name in VC_RUNTIME:
+        return "vc"
+    if name in MEDIA_FOUNDATION:
+        return "media"
+    if name in NVIDIA_DRIVER:
+        return "driver"
+    if name.startswith(("cudart", "cublas", "cudnn", "cufft", "curand", "cusparse", "nvrtc")):
+        return "bundled"
+    return "other_dll"
 
 
 def advice_for(dll: str) -> str:
-    name = dll.lower()
-    if name in VC_RUNTIME:
-        return ADVICE_VC
-    if name in MEDIA_FOUNDATION:
-        return ADVICE_MEDIA
-    if name in NVIDIA_DRIVER:
-        return ADVICE_NVIDIA
-    if name.startswith(("cudart", "cublas", "cudnn", "cufft", "curand", "cusparse", "nvrtc")):
-        return ADVICE_CUDA
-    return ADVICE_OTHER
+    return {
+        "vc": ADVICE_VC,
+        "media": ADVICE_MEDIA,
+        "driver": ADVICE_NVIDIA,
+        "bundled": ADVICE_CUDA,
+    }.get(dll_kind(dll), ADVICE_OTHER)
 
 
 def pe_imports(path: Path) -> list[str]:
@@ -176,3 +188,29 @@ def describe_missing(missing: dict[str, list[str]]) -> list[str]:
             advice.append(hint)
     lines.extend(f"→ {hint}" for hint in advice)
     return lines
+
+
+def parakeet_problem(
+    binary: Path, *, exit_code: int | None = None, system_only: bool = False
+) -> str:
+    """Check actual imports, including offline packs and the single-file CPU build."""
+    if binary.suffix.lower() != ".exe":
+        return ""
+    missing = missing_dlls([binary], [binary.parent])
+    if system_only:
+        # Reinstalling CrispASR can replace its own files or select a CPU build,
+        # but it cannot install media features or the VC runtime.
+        missing = {k: v for k, v in missing.items() if k.lower() in MEDIA_FOUNDATION | VC_RUNTIME}
+    if not missing and exit_code is None:
+        return ""
+    lines = []
+    if exit_code is not None:
+        lines.append(f"Parakeet 启动失败（退出码 {exit_code}，0xC0000135）。")
+    if missing:
+        names = "、".join(sorted(missing, key=str.lower))
+        lines.append(f"Parakeet 缺少运行所需的 DLL：{names}。")
+    else:
+        lines.append("Windows 未能加载所需的 DLL，暂时无法确定文件名。请保留系统弹窗和日志。")
+    lines.append(PARAKEET_CHECK)
+    lines.extend(dict.fromkeys(advice_for(name) for name in missing))
+    return "\n".join(lines)
